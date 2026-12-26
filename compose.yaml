@@ -1,8 +1,8 @@
 # Started by ./aeion up. Every port is on this machine only; compose.oidc.yaml adds the sign-in for a team.
 name: aeion-core
 x-versions:
-  - &framework https://github.com/OualidGuennif/aeion-framework.git#2e5ef37890320cc6ac29abfb87aeabee13e608a4
-  - &template https://github.com/OualidGuennif/aeion-template.git#b0b257a1c1eff9d18c633426f03175e00d6f37e3:.devcontainer
+  - &framework https://github.com/OualidGuennif/aeion-framework.git#1ea912910d09bc94c7cc4c2c48a34ce4d54e810a
+  - &template https://github.com/OualidGuennif/aeion-template.git#fd1a2430b355458da5c640e40c12378e8f42f21a:.devcontainer
 
 services:
   # --- Specifications: aeion-framework serves the folder specs/, read-only.
