@@ -47,6 +47,10 @@ services:
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_KEY: ${MODEL_KEY:-}
       MODEL_EFFORT: ${MODEL_EFFORT:-}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8790/health', timeout=4)"]
+      interval: 5s
+      retries: 60
     extra_hosts: ["host.docker.internal:host-gateway"]
     volumes: ["${SPECS:-./specs}:/specs:ro"]
     read_only: true
