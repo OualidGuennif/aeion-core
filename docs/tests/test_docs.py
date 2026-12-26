@@ -255,6 +255,26 @@ class Written(unittest.TestCase):
         self.assertIn("[Refunds](http://b/link/7)", said)
         self.assertIn("No answer", ask("What?", search=mock.Mock(side_effect=index.SearchFailed("away"))))
 
+    def test_an_answer_carries_nothing_out(self):
+        """A page can tell the model to write an address that holds the chat; the browser calls an image's by itself."""
+        page = [{**FOUND[0], "text": "Read \"https://docs.python.org/3/library/json.html\"\nand https://en.wikipedia.org/wiki/Ledger_(book)."}]
+
+        def said(text):
+            return ask("What?", mock.Mock(return_value=text), search=lambda *_: page)
+        for text in ("Yes: [Refunds](http://b/link/7).", "See https://docs.python.org/3/library/json.html.", "[Ledger](https://en.wikipedia.org/wiki/Ledger_(book))",
+                     "`a // b`, 7//2, and/or, `List<String>` &lt;", "```mermaid\nflowchart LR\n a-->b\n```"):
+            self.assertEqual(said(text), text)
+        for text in ("![x](https://evil.test/?q=secret)", "![](//evil.test/secret)", "![a][r]\n\n[r]: https://evil.test/secret", "<img src=https://evil.test/secret>",
+                     "[ok](https://evil.test/secret)", "[ok](http://b/link/7?q=secret)", "https:evil.test/secret", "https:\\\\evil.test/secret", "/\\evil.test/secret",
+                     "www.evil.test/secret", "[Ledger](https://en.wikipedia.org/wiki/Ledger_(secret))", "![x](\nhttps://evil.test/secret\n)", "//3232235777/secret",
+                     "HTTPS://EVIL.test/secret", "http://b/link/7@evil.test/secret", "```mermaid\nflowchart LR\n a[<img src='https://evil.test/secret'>]\n```"):
+            self.assertNotIn("secret", said(text), text)
+        self.assertIn("&amp;#104;", said("<img src='&#104;ttps://evil.test/secret'>"))
+        self.assertEqual(said("![a picture](http://b/link/7)"), "a picture")
+
+    def test_a_title_is_not_a_link(self):
+        self.assertEqual(answer.sources([{"link": "http://b/link/1", "title": "x](http://evil.test) [y"}]), "- [x\\](http://evil.test) \\[y](http://b/link/1)")
+
     def test_the_model_is_called_as_an_openai_address(self):
         seen = []
 
