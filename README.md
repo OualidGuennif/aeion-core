@@ -82,6 +82,8 @@ tools/framework/spec pull PROJECT-001
 
 - **Whoever can ask can find every indexed page.** Permissions per person are not applied in the chat. To keep pages out of it, narrow the
   role `aeion-docs reader` in BookStack.
+- **An answer carries nothing out.** A page can try to make the model send the chat elsewhere, in the address of an image or a link. So an
+  answer keeps no image and only the addresses the model was given, and the browser refuses images and frames from other sites in the chat.
 - **Back up** the volumes `aeion-core_db` and `aeion-core_bookstack`, and `.env`. The search is rebuilt from the pages.
 - **The search** uses a small model, for many languages and without a graphics card. On 30 pages and 22 questions in English and French, the
   right page is among the eight passages given to the model 20 times. After a change of that model, `./aeion down`, remove the volume

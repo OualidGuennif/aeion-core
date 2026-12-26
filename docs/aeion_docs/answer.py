@@ -12,6 +12,10 @@ DRAW = re.compile(rf"\s*/?diagram((?:\s+(?:map|states|data|{ID.pattern}))*)\s*[?
 LIST = re.compile(r"\s*/?(?:programs|programmes|specs)\s*[?.!]?\s*", re.I)
 PASSAGES = 8
 HISTORY = 6
+# An address: with its scheme, without it (//host), or as www. A browser takes a backslash for a slash.
+ADDRESS = re.compile(r"(?:\b(?:https?|ftp|wss?)\s*:|[\\/]{2,}(?=[\w-]+\.\w|\d{7}|0x|\[)|\bwww\.)(?:\([^\s()]*\)|[^\s()<>\"'`\]|])*", re.I)
+IMAGE = re.compile(r"!\[([^\]]*)\]\s*(?:\([^)]*\)|\[[^\]]*\])?")
+LINK = re.compile(r"\[([^\]]*)\]\(\s*<?((?:\([^()]*\)|[^()])*)\)")
 RULES = """You answer questions about an organization's projects from the documents given with the question, and only from them.
 - `passages` are pages people wrote. `specifications` hold exact requirements, per program, and win when a page disagrees; say so
   when it does. Two programs may use the same ID for different things: name the program.
@@ -113,9 +117,30 @@ def direct(question, specs):
     return None
 
 
+def addresses(value):
+    """Every address in a text, or in the texts a document holds."""
+    if isinstance(value, str):
+        return {found[0].rstrip(".,;:!?*_") for found in ADDRESS.finditer(value)}
+    inside = value.values() if isinstance(value, dict) else value if isinstance(value, (list, tuple)) else ()
+    return set().union(*map(addresses, inside))
+
+
+def safe(text, given):
+    """A model's Markdown, without what could carry the chat out. A page can ask the model to write an image whose address
+    holds the question or another page: the browser would call it by itself. So no image, and no address the model did not
+    copy whole from what it was given."""
+    known = addresses(given)
+    # `&#104;ttps://` is an address once the browser has read it.
+    text = re.sub(r"&(?=#|(?:colon|sol|bsol|period|tab|newline)\b)", "&amp;", text, flags=re.I)
+    text = IMAGE.sub(r"\1", text)
+    text = LINK.sub(lambda link: link[0] if addresses(link[2]) <= known else f"{link[1]} (link removed)", text)
+    return ADDRESS.sub(lambda found: found[0] if found[0].rstrip(".,;:!?*_") in known else "(link removed)", text)
+
+
 def sources(found):
     """The pages behind the passages, each once."""
-    return "\n".join(f"- [{title}]({link})" for link, title in {item["link"]: item["title"] for item in found}.items())
+    titles = {item["link"]: re.sub(r"([\\[\]<>!])", r"\\\1", item["title"]) for item in found}
+    return "\n".join(f"- [{title}]({link})" for link, title in titles.items())
 
 
 def answer(messages, index, specs, model):
@@ -144,6 +169,6 @@ def answer(messages, index, specs, model):
     given |= {"question": question, "conversation": messages[:-1][-HISTORY:], "passages": [
         {key: item[key] for key in ("title", "heading", "link", "text")} for item in found]}
     try:
-        return model(json.dumps(given, ensure_ascii=False))
+        return safe(model(json.dumps(given, ensure_ascii=False)), given)
     except ModelFailed as error:
         return f"No model answered ({error}). These pages are the closest to your question:\n\n{sources(found)}"

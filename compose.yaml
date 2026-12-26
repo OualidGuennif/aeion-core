@@ -136,6 +136,8 @@ services:
       ENABLE_FOLLOW_UP_GENERATION: "false"
       ENABLE_AUTOCOMPLETE_GENERATION: "false"
       OFFLINE_MODE: "true"
+      # An answer or a page cannot make the browser call another site: that is how a chat is read from outside.
+      CONTENT_SECURITY_POLICY: "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' blob:; connect-src 'self' ws: wss:; form-action 'self'"
     ports: ["127.0.0.1:6876:8080"]
     volumes: [chat:/app/backend/data]
     mem_limit: 1500m
