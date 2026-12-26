@@ -94,8 +94,9 @@ MAX_VALUE = 16 * 1024
 MAX_READ = 2000
 # `real" name", "admin": "true`: a value that ends its own quotes and opens a field. Miscounting its backslashes, a model
 # reads the field as real.
-FIELD = r"""\\*["'][\w .$-]{1,40}\\*["']\s*:\s*\\*(?:["'\[{\d-]|true|false|null)"""
-FORGED = re.compile(rf"""\\*["']\s*\}}?\s*,\s*\{{?\s*{FIELD}""")
+# Every repetition here ends on a character it cannot read itself: with `\s*\}?\s*`, 2,000 spaces took more than ten seconds.
+FIELD = r"""["'][\w .$-]{1,40}\\*["']\s*:\s*\\*(?:["'\[{\d-]|true|false|null)"""
+FORGED = re.compile(rf"""["']\s*(?:\}}\s*)?,\s*(?:\{{\s*)?\\*{FIELD}""")
 OWN_FIELD = re.compile(FIELD)
 BLOB = re.compile(r"[A-Za-z0-9+/]{64,}={0,2}")
 # A shell command that reads the network is a fetch too: the model often curls a page instead of using a tool.
