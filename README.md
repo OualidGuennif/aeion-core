@@ -65,7 +65,8 @@ One machine runs aeion-core. Everybody else needs a browser, and for the code on
 1. **Addresses.** Your reverse proxy gives HTTPS to `127.0.0.1:6875` (pages), `:6876` (chat) and `:8787` (registry).
 2. **Sign-in.** In [Pocket ID](https://pocket-id.org) or any OpenID Connect provider, make one client with PKCE and two callback addresses,
    `https://docs.example.com/oidc/callback` and `https://chat.example.com/oauth/oidc/callback`, and a group `admins`.
-3. **Settings.** Uncomment the block "For a team" of `.env`, then `./aeion up`. The group administers; everybody else writes and asks.
+3. **Settings, before the first start.** `cp .env.example .env`, uncomment and fill the block "For a team", then `./aeion up`. The group
+   administers; everybody else writes and asks. A chat that began without a sign-in keeps its first account.
 4. **Specifications.** Keep them in a Git repository of their own, with an owner per folder, and set `SPECS` to its checkout.
    To publish is to merge, then `git pull` on this machine.
 
@@ -76,8 +77,6 @@ machine:
 export AEION_REGISTRY=https://spec.example.com AEION_FRAMEWORK_TOKEN=…
 tools/framework/spec pull PROJECT-001
 ```
-
-Turn the sign-in on before the first start: a chat that began without one keeps its first account.
 
 ## Good to know
 
@@ -90,7 +89,7 @@ Turn the sign-in on before the first start: a chat that began without one keeps 
 - **Hundreds of large specifications** need more memory: 1 GB per 1,000 releases of 200 kB, in `REGISTRY_MEMORY` and `DOCS_MEMORY`.
 - **Images and attached files** are not searched.
 
-Everything is in [`compose.yaml`](compose.yaml), with every version pinned; the only code here is [`docs/`](docs/aeion_docs), less than 600 lines
+Everything is in [`compose.yaml`](compose.yaml), with every version pinned; the only code here is [`docs/`](docs/aeion_docs), about 600 lines
 that join the pages, the specifications and the chat. Its tests need Docker alone:
 
 ```bash

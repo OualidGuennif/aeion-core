@@ -13,14 +13,12 @@ project() {
 }
 
 secrets() {  # Every password is made here, once, and stays in .env.
-  umask 077
-  if [ ! -f .env ]; then
-    if docker volume inspect aeion-core_db >/dev/null 2>&1; then
-      echo "The pages of an earlier aeion-core are still here, and only its .env opens them. Put that .env back, or" >&2
-      echo "erase those pages, chats and sign-ins for good: docker volume rm aeion-core_{db,bookstack,weaviate,chat,home}" >&2
-      exit 1
-    fi
-    cp .env.example .env
+  [ -f .env ] || cp .env.example .env
+  chmod 600 .env
+  if [ -z "$(value DB_PASSWORD)" ] && docker volume inspect aeion-core_db >/dev/null 2>&1; then
+    echo "The pages of an earlier aeion-core are still here, and only its .env opens them. Put that .env back, or" >&2
+    echo "erase those pages, chats and sign-ins for good: docker volume rm aeion-core_{db,bookstack,weaviate,chat,home}" >&2
+    exit 1
   fi
   for name in DB_PASSWORD BOOKSTACK_ADMIN_PASSWORD BOOKSTACK_TOKEN_ID BOOKSTACK_TOKEN_SECRET WEAVIATE_KEY DOCS_KEY HOOK_SECRET CHAT_SECRET; do
     [ -n "$(value $name)" ] || echo "$name=$(openssl rand -hex 24)" >> .env

@@ -34,7 +34,8 @@ class Specs:
             report = release_store.verify(store)
             held, waiting = {}, {str(Path(file["path"]).relative_to(self.folder)): "cannot be read" for file in report["rejected_files"]}
             for project in report["projects"]:
-                name, head, last = project["project_id"], project["accepted_head"], project["head"]
+                name, last = project["project_id"], project["head"]
+                head = None if project["tied_heads"] else project["accepted_head"]  # Two releases of one version: neither answers.
                 if head:
                     held[name] = queries.Snapshot(store.releases[head["spec_sha256"]])
                 if not head or head["spec_sha256"] != last["spec_sha256"]:
