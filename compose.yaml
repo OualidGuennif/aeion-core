@@ -2,7 +2,7 @@
 name: aeion-core
 x-versions:
   - &framework https://github.com/OualidGuennif/aeion-framework.git#2e5ef37890320cc6ac29abfb87aeabee13e608a4
-  - &template https://github.com/OualidGuennif/aeion-template.git#9baa257c04141909c61588a002400009f406f87a:.devcontainer
+  - &template https://github.com/OualidGuennif/aeion-template.git#b0b257a1c1eff9d18c633426f03175e00d6f37e3:.devcontainer
 
 services:
   # --- Specifications: aeion-framework serves the folder specs/, read-only.
