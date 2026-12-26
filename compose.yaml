@@ -1,0 +1,159 @@
+# Started by ./aeion up. Every port is on this machine only; compose.oidc.yaml adds the sign-in for a team.
+name: aeion-core
+x-versions:
+  - &framework https://github.com/OualidGuennif/aeion-framework.git#3cab3c81d38e561e550f257b973eaa68797ea0dc
+  - &template https://github.com/OualidGuennif/aeion-template.git#922e0a9aec9ea912b939e9eb5a24103f0bc92caa:.devcontainer
+
+services:
+  # --- Specifications: aeion-framework serves the folder specs/, read-only.
+  registry:
+    build: *framework
+    image: aeion-core-registry
+    init: true
+    command: ["--store", "/data", "--mode", "organization", "--host", "0.0.0.0", "--allowed-host", "registry:8787",
+              "--allowed-host", "${REGISTRY_HOST:-localhost:8787}"]
+    environment:
+      AXIOM_READ_ONLY: "1"
+      AXIOM_TOKEN: ${REGISTRY_TOKEN:-}
+    ports: ["127.0.0.1:8787:8787"]
+    volumes: ["${SPECS:-./specs}:/data:ro"]
+    networks: [default, work]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${REGISTRY_MEMORY:-512m}
+    restart: unless-stopped
+
+  # --- Documentation: people write in BookStack, Weaviate finds, Open WebUI is the chat, `docs` joins them.
+  docs:
+    build:
+      context: docs
+      additional_contexts:
+        framework: *framework
+    image: aeion-core-docs
+    init: true
+    depends_on:
+      weaviate: {condition: service_healthy}
+      bookstack: {condition: service_healthy}
+    environment:
+      DOCS_URL: ${DOCS_URL:-http://127.0.0.1:6875}
+      BOOKSTACK_TOKEN_ID: ${BOOKSTACK_TOKEN_ID}
+      BOOKSTACK_TOKEN_SECRET: ${BOOKSTACK_TOKEN_SECRET}
+      WEAVIATE_KEY: ${WEAVIATE_KEY}
+      DOCS_KEY: ${DOCS_KEY}
+      HOOK_SECRET: ${HOOK_SECRET}
+      MODEL_URL: ${MODEL_URL:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_KEY: ${MODEL_KEY:-}
+      MODEL_EFFORT: ${MODEL_EFFORT:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["${SPECS:-./specs}:/specs:ro"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${DOCS_MEMORY:-512m}
+    restart: unless-stopped
+  bookstack:
+    image: linuxserver/bookstack:v26.12-ls304@sha256:bdee00a7d882e3cedc70aee7b2c66dcdca4d0008a1f92f764f3f6396516fa7be
+    depends_on: [db]
+    environment:
+      APP_URL: ${DOCS_URL:-http://127.0.0.1:6875}
+      APP_KEY: ${BOOKSTACK_APP_KEY}
+      DB_HOST: db
+      DB_DATABASE: bookstack
+      DB_USERNAME: bookstack
+      DB_PASSWORD: ${DB_PASSWORD}
+      DISABLE_EXTERNAL_SERVICES: "true"
+      ALLOWED_SSR_HOSTS: http://docs:8790/hooks/bookstack/
+    ports: ["127.0.0.1:6875:80"]
+    volumes: [bookstack:/config]
+    healthcheck: {test: [CMD, curl, -sf, -o, /dev/null, "http://localhost/status"], interval: 5s, retries: 60}
+    mem_limit: 512m
+    restart: unless-stopped
+  db:
+    image: mariadb:11.4.13@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b
+    environment:
+      MARIADB_DATABASE: bookstack
+      MARIADB_USER: bookstack
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes: [db:/var/lib/mysql]
+    mem_limit: 512m
+    restart: unless-stopped
+  weaviate:
+    image: semitechnologies/weaviate:1.41.3@sha256:e300d41faf1cff599b567b3120c658a5bb7edc7eef8334951316cafb2ae814c2
+    depends_on: [embeddings]
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "false"
+      AUTHENTICATION_APIKEY_ENABLED: "true"
+      AUTHENTICATION_APIKEY_ALLOWED_KEYS: ${WEAVIATE_KEY}
+      AUTHENTICATION_APIKEY_USERS: docs
+      AUTHORIZATION_ADMINLIST_ENABLED: "true"
+      AUTHORIZATION_ADMINLIST_USERS: docs
+      ENABLE_MODULES: text2vec-model2vec
+      MODEL2VEC_INFERENCE_API: http://embeddings:8080
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      CLUSTER_HOSTNAME: node1
+      DISABLE_TELEMETRY: "true"
+      GOMEMLIMIT: 400MiB
+    volumes: [weaviate:/var/lib/weaviate]
+    healthcheck: {test: [CMD, wget, -q, --spider, "http://localhost:8080/v1/.well-known/ready"], interval: 5s, retries: 60}
+    mem_limit: 640m
+    restart: unless-stopped
+  embeddings:
+    # One small model for a hundred languages, without a graphics card. After a change of model: "The search" in README.md.
+    image: semitechnologies/model2vec-inference:minishlab-blink-multilingual-64M-1.3.0@sha256:39040252a87737eb49eb2db9653027c572340312a014f7e444a490494e946f37
+    mem_limit: 768m
+    restart: unless-stopped
+  chat:
+    image: ghcr.io/open-webui/open-webui:v0.13.5-slim@sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
+    environment:
+      WEBUI_AUTH: "false"
+      WEBUI_URL: ${CHAT_URL:-http://127.0.0.1:6876}
+      WEBUI_SECRET_KEY: ${CHAT_SECRET}
+      # Without a login, the default would let any web site open in the browser read this chat.
+      CORS_ALLOW_ORIGIN: ${CHAT_URL:-http://127.0.0.1:6876}
+      OPENAI_API_BASE_URLS: http://docs:8790/v1
+      OPENAI_API_KEYS: ${DOCS_KEY}
+      DEFAULT_MODELS: aeion-docs
+      DEFAULT_PROMPT_SUGGESTIONS: >-
+        [{"title": ["programs", "the specifications you have"], "content": "programs"},
+        {"title": ["diagram", "a picture of a program"], "content": "diagram"},
+        {"title": ["PROJECT-001 REQ-004", "one requirement, word for word"], "content": "PROJECT-001 REQ-004"}]
+      BYPASS_MODEL_ACCESS_CONTROL: "true"
+      # This file decides, not what an earlier start saved.
+      ENABLE_PERSISTENT_CONFIG: "false"
+      ENABLE_OLLAMA_API: "false"
+      # Each of these would send every question to the model a second time.
+      ENABLE_TITLE_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      OFFLINE_MODE: "true"
+    ports: ["127.0.0.1:6876:8080"]
+    volumes: [chat:/app/backend/data]
+    mem_limit: 1500m
+    restart: unless-stopped
+
+  # --- Projects: the container of aeion-template, with the agents. ./aeion new and ./aeion code run it on demand.
+  # It sees the folder projects/ and the registry, not the documentation, not .env, and nothing else of your machine.
+  workspace:
+    profiles: [work]
+    build:
+      context: *template
+      args: {UID: "${AEION_UID:-1000}"}
+    image: aeion-core-workspace
+    init: true
+    environment:
+      TEMPLATE: *template
+      AEION_REGISTRY: ${REGISTRY_URL:-http://registry:8787}
+      AEION_FRAMEWORK_TOKEN: ${REGISTRY_TOKEN:-}
+    volumes: ["./projects:/workspaces", "home:/home/dev"]
+    networks: [work]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks: {work: {}}
+volumes: {db: {}, bookstack: {}, weaviate: {}, chat: {}, home: {}}

@@ -1,0 +1,22 @@
+{
+  "format": "axiomspec-approvals/0.1",
+  "project_id": "PROJECT-001",
+  "version": "1.1.0",
+  "spec_sha256": "5d570af966ab47e067a0ac90eb0d577c137f66dc5fef747324e4e1b91c3dc99e",
+  "approvals": [
+    {
+      "actor_id": "ACTOR-001",
+      "key_id": "KEY-001",
+      "signature": "MEUCIQDI3mWUKWQ9UkeE5UYlDu7aM1vT4H4BPB3QFhFD/WxK3QIgfxHepXHO7elWiuE12GhEcD7zWzJOrAh/3ty9OjmRbLI=",
+      "authenticator_data": "2Ji0nIivKGfZzWiZXYz8MgWTjFAUFoDBO/0vcA4KJLQFAAAAAA==",
+      "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiVUNMSW1FUG9EenFlc2xnZXhTSzgyREpWbHNNTVkzOWhFUDRBdDhsWlVJRSIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwcm92YWxzLmF4aW9tc3BlYy5pbnZhbGlkIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ=="
+    },
+    {
+      "actor_id": "ACTOR-003",
+      "key_id": "KEY-002",
+      "signature": "MEYCIQCp2Z2rbIK4X64O4hYKfTpGKuNDb3t3dI+ohkwBKR6zkgIhANsx+p833eGySPWuNxOCalSRpRW7KvtC3DXRngFTKaIW",
+      "authenticator_data": "2Ji0nIivKGfZzWiZXYz8MgWTjFAUFoDBO/0vcA4KJLQFAAAAAA==",
+      "client_data_json": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiQTZTTTAzNGY2U2hSR1VSZzVrcFpRaHNCUnBuZW5hSnNrcnR1VVpsWW1NOCIsIm9yaWdpbiI6Imh0dHBzOi8vYXBwcm92YWxzLmF4aW9tc3BlYy5pbnZhbGlkIiwiY3Jvc3NPcmlnaW4iOmZhbHNlfQ=="
+    }
+  ]
+}

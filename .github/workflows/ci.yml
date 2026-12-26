@@ -1,0 +1,25 @@
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Tests of the answers
+        run: |
+          docker compose build docs
+          docker compose run --rm --no-deps -v ./docs/tests:/app/tests:ro docs python -m unittest tests.test_docs
+      - name: One command starts everything
+        run: ./aeion up
+      - name: A page is found, changed and forgotten
+        run: docker compose exec -T docs python - < docs/tests/live.py
+      - name: A project starts with its specification
+        run: |
+          ./aeion new demo PROJECT-001
+          test -f projects/demo/axiom.lock.json
+          ./aeion down

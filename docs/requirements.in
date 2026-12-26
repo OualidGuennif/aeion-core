@@ -1,0 +1,7 @@
+fastapi==0.168.0
+httpx==0.28.1
+uvicorn==0.56.0
+weaviate-client==4.25.1
+# What aeion-framework's checker needs.
+jsonschema==4.26.0
+cryptography==50.0.2
