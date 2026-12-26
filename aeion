@@ -15,7 +15,9 @@ project() {
 secrets() {  # Every password is made here, once, and stays in .env.
   [ -f .env ] || cp .env.example .env
   chmod 600 .env
-  if [ -z "$(value DB_PASSWORD)" ] && docker volume inspect aeion-core_db >/dev/null 2>&1; then
+  # A volume can be there and hold nothing: the tests alone make it.
+  if [ -z "$(value DB_PASSWORD)" ] && docker volume inspect aeion-core_db >/dev/null 2>&1 &&
+    [ -n "$(docker compose run --rm --no-deps -T --entrypoint ls db -A /var/lib/mysql 2>/dev/null)" ]; then
     echo "The pages of an earlier aeion-core are still here, and only its .env opens them. Put that .env back, or" >&2
     echo "erase those pages, chats and sign-ins for good: docker volume rm aeion-core_{db,bookstack,weaviate,chat,home}" >&2
     exit 1
