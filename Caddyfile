@@ -1,0 +1,43 @@
+# The only door. Core says who may enter the chat and the pages; what Core serves itself, it checks itself.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+(clean) {
+	# Each tool gets the name of the person, and nothing that could speak for that person elsewhere.
+	header_up -Cf-Access-Jwt-Assertion
+	header_up Cookie "((__Host-)?aeion-[a-z]+|CF_Authorization)=[^;]*(; )?" ""
+	# Said here again, because a request can ask for any header to be dropped on the way.
+	header_up X-Aeion-Email {http.request.header.X-Aeion-Email}
+	header_up X-Aeion-Name {http.request.header.X-Aeion-Name}
+	header_up X-Aeion-Role {http.request.header.X-Aeion-Role}
+}
+
+:8700 {
+	@core path /v1/* /library/* /signin /signin/* /signout /health
+	handle @core {
+		reverse_proxy core.aeion-core:8700
+	}
+	redir /docs /docs/
+	handle {
+		route {
+			# Nobody gives their own name.
+			request_header -X-Aeion-*
+			request_header -X_Aeion_*
+			forward_auth core.aeion-core:8700 {
+				uri /door
+				copy_headers X-Aeion-Email X-Aeion-Name X-Aeion-Role
+			}
+			handle_path /docs/* {
+				reverse_proxy bookstack.aeion-core:80 {
+					import clean
+				}
+			}
+			reverse_proxy chat.aeion-core:8080 {
+				import clean
+			}
+		}
+	}
+}

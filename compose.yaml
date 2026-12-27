@@ -1,165 +1,251 @@
-# Started by ./aeion up. Every port is on this machine only; compose.oidc.yaml adds the sign-in for a team.
+# Started by ./aeion up. One published port, on this machine only: a reverse proxy or a tunnel opens it to a team.
 name: aeion-core
 x-versions:
-  - &framework https://github.com/OualidGuennif/aeion-framework.git#1ea912910d09bc94c7cc4c2c48a34ce4d54e810a
-  - &template https://github.com/OualidGuennif/aeion-template.git#fd1a2430b355458da5c640e40c12378e8f42f21a:.devcontainer
+  - &framework https://github.com/OualidGuennif/aeion-framework.git#94f981c41e42c7c1ccce67b56d1b3038b6ee777f  # v1.3.1
+  - &template https://github.com/OualidGuennif/aeion-template.git#681206471ca62f3eaf2289e20806caa8bcf730d3:.devcontainer  # v6.2.0
+x-files: &files {files: "${FILES:-}"}  # The checksum of the files mounted below: a change of theirs starts these containers again.
+x-inside: &inside  # Only its own containers reach such a network: no other one, and not this machine either.
+  internal: true
+  driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
 
 services:
-  # --- Specifications: aeion-framework serves the folder specs/, read-only.
-  registry:
-    build: *framework
-    image: aeion-core-registry
-    init: true
-    command: ["--store", "/data", "--mode", "organization", "--host", "0.0.0.0", "--allowed-host", "registry:8787",
-              "--allowed-host", "${REGISTRY_HOST:-localhost:8787}"]
-    environment:
-      AXIOM_READ_ONLY: "1"
-      AXIOM_TOKEN: ${REGISTRY_TOKEN:-}
-    ports: ["127.0.0.1:8787:8787"]
-    volumes: ["${SPECS:-./specs}:/data:ro"]
-    networks: [default, work]
+  gateway:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on: {core: {condition: service_healthy}, chat: {condition: service_healthy}, bookstack: {condition: service_healthy}}
+    ports: ["127.0.0.1:${PORT:-8700}:8700"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    labels: *files
+    networks: [default, chat, pages]
     read_only: true
-    tmpfs: ["/tmp:size=16m"]
+    tmpfs: ["/data:size=1m", "/config:size=1m"]
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: ${REGISTRY_MEMORY:-512m}
+    cap_add: [NET_BIND_SERVICE]  # Its program asks for it, though 8700 needs none.
+    mem_limit: 96m
     restart: unless-stopped
 
-  # --- Documentation: people write in BookStack, Weaviate finds, Open WebUI is the chat, `docs` joins them.
-  docs:
+  # Reads the folders, fills BookStack and Weaviate, answers the chat, and says who may enter.
+  core:
     build:
-      context: docs
+      context: .
       additional_contexts:
         framework: *framework
-    image: aeion-core-docs
+    image: aeion-core
     init: true
-    depends_on:
-      weaviate: {condition: service_healthy}
-      bookstack: {condition: service_healthy}
+    user: "${CORE_UID:-10001}:10001"  # Yours, so that it reads what you can read. Never root.
     environment:
-      DOCS_URL: ${DOCS_URL:-http://127.0.0.1:6875}
-      BOOKSTACK_TOKEN_ID: ${BOOKSTACK_TOKEN_ID}
-      BOOKSTACK_TOKEN_SECRET: ${BOOKSTACK_TOKEN_SECRET}
-      WEAVIATE_KEY: ${WEAVIATE_KEY}
-      DOCS_KEY: ${DOCS_KEY}
-      HOOK_SECRET: ${HOOK_SECRET}
+      CORE_URL: &url "${CORE_URL:-http://127.0.0.1:${PORT:-8700}}"
+      CORE_HOSTS: ${CORE_HOSTS:-}
+      CORE_ADMIN: ${CORE_ADMIN:-}
+      CORE_TOKEN: ${CORE_TOKEN:-}
       MODEL_URL: ${MODEL_URL:-}
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_KEY: ${MODEL_KEY:-}
       MODEL_EFFORT: ${MODEL_EFFORT:-}
-    healthcheck:
-      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8790/health', timeout=4)"]
-      interval: 5s
-      retries: 60
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_GROUP: ${OIDC_GROUP:-}
+      ACCESS_ISSUER: ${ACCESS_ISSUER:-}
+      ACCESS_AUDIENCE: ${ACCESS_AUDIENCE:-}
+      BOOKSTACK_TOKEN_ID: ${BOOKSTACK_TOKEN_ID:-}
+      BOOKSTACK_TOKEN_SECRET: ${BOOKSTACK_TOKEN_SECRET:-}
+      WEAVIATE_KEY: ${WEAVIATE_KEY:-}
+      DOCS_KEY: ${DOCS_KEY:-}
+    volumes: ["${PROJECTS:-./projects}:/projects:ro", "${SPECS:-./specs}:/specs:ro"]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    volumes: ["${SPECS:-./specs}:/specs:ro"]
+    networks:  # The gateway and Core call the others by names no other stack uses: they may share a network with one.
+      default: &core {aliases: [core.aeion-core]}
+      chat: *core
+      pages: *core
+      search: {}
+      work: {}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8700/health', timeout=4)"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
     read_only: true
     tmpfs: ["/tmp:size=16m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: ${DOCS_MEMORY:-512m}
+    mem_limit: ${CORE_MEMORY:-1100m}
     restart: unless-stopped
-  bookstack:
-    image: linuxserver/bookstack:v26.12-ls304@sha256:bdee00a7d882e3cedc70aee7b2c66dcdca4d0008a1f92f764f3f6396516fa7be
-    depends_on: [db]
-    environment:
-      APP_URL: ${DOCS_URL:-http://127.0.0.1:6875}
-      APP_KEY: ${BOOKSTACK_APP_KEY}
-      DB_HOST: db
-      DB_DATABASE: bookstack
-      DB_USERNAME: bookstack
-      DB_PASSWORD: ${DB_PASSWORD}
-      DISABLE_EXTERNAL_SERVICES: "true"
-      ALLOWED_SSR_HOSTS: http://docs:8790/hooks/bookstack/
-    ports: ["127.0.0.1:6875:80"]
-    volumes: [bookstack:/config]
-    healthcheck: {test: [CMD, curl, -sf, -o, /dev/null, "http://localhost/status"], interval: 5s, retries: 60}
-    mem_limit: 512m
-    restart: unless-stopped
-  db:
-    image: mariadb:11.4.13@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b
-    environment:
-      MARIADB_DATABASE: bookstack
-      MARIADB_USER: bookstack
-      MARIADB_PASSWORD: ${DB_PASSWORD}
-      MARIADB_RANDOM_ROOT_PASSWORD: "1"
-    volumes: [db:/var/lib/mysql]
-    mem_limit: 512m
-    restart: unless-stopped
-  weaviate:
-    image: semitechnologies/weaviate:1.41.3@sha256:e300d41faf1cff599b567b3120c658a5bb7edc7eef8334951316cafb2ae814c2
-    depends_on: [embeddings]
-    environment:
-      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "false"
-      AUTHENTICATION_APIKEY_ENABLED: "true"
-      AUTHENTICATION_APIKEY_ALLOWED_KEYS: ${WEAVIATE_KEY}
-      AUTHENTICATION_APIKEY_USERS: docs
-      AUTHORIZATION_ADMINLIST_ENABLED: "true"
-      AUTHORIZATION_ADMINLIST_USERS: docs
-      ENABLE_MODULES: text2vec-model2vec
-      MODEL2VEC_INFERENCE_API: http://embeddings:8080
-      PERSISTENCE_DATA_PATH: /var/lib/weaviate
-      CLUSTER_HOSTNAME: node1
-      DISABLE_TELEMETRY: "true"
-      GOMEMLIMIT: 400MiB
-    volumes: [weaviate:/var/lib/weaviate]
-    healthcheck: {test: [CMD, wget, -q, --spider, "http://localhost:8080/v1/.well-known/ready"], interval: 5s, retries: 60}
-    mem_limit: 640m
-    restart: unless-stopped
-  embeddings:
-    # One small model for a hundred languages, without a graphics card. After a change of model: "The search" in README.md.
-    image: semitechnologies/model2vec-inference:minishlab-blink-multilingual-64M-1.3.0@sha256:39040252a87737eb49eb2db9653027c572340312a014f7e444a490494e946f37
-    mem_limit: 768m
-    restart: unless-stopped
+
+  # The chat, at /. The gateway says who is there.
   chat:
     image: ghcr.io/open-webui/open-webui:v0.13.5-slim@sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
     environment:
-      WEBUI_AUTH: "false"
-      WEBUI_URL: ${CHAT_URL:-http://127.0.0.1:6876}
-      WEBUI_SECRET_KEY: ${CHAT_SECRET}
-      # Without a login, the default would let any web site open in the browser read this chat.
-      CORS_ALLOW_ORIGIN: ${CHAT_URL:-http://127.0.0.1:6876}
-      OPENAI_API_BASE_URLS: http://docs:8790/v1
-      OPENAI_API_KEYS: ${DOCS_KEY}
-      DEFAULT_MODELS: aeion-docs
+      WEBUI_URL: *url
+      CORS_ALLOW_ORIGIN: *url
+      WEBUI_SECRET_KEY: ${CHAT_SECRET:-}
+      WEBUI_AUTH_TRUSTED_EMAIL_HEADER: X-Aeion-Email
+      WEBUI_AUTH_TRUSTED_NAME_HEADER: X-Aeion-Name
+      WEBUI_AUTH_TRUSTED_ROLE_HEADER: X-Aeion-Role
+      WEBUI_AUTH_SIGNOUT_REDIRECT_URL: /signout
+      # The gateway is the only way in: nobody makes an account, and nobody types a password.
+      ENABLE_SIGNUP: "false"
+      ENABLE_LOGIN_FORM: "false"
+      JWT_EXPIRES_IN: 12h
+      DEFAULT_USER_ROLE: user
+      OPENAI_API_BASE_URLS: http://core:8700/openai/v1
+      OPENAI_API_KEYS: ${DOCS_KEY:-}
+      DEFAULT_MODELS: aeion
+      BYPASS_MODEL_ACCESS_CONTROL: "true"
       DEFAULT_PROMPT_SUGGESTIONS: >-
         [{"title": ["programs", "the specifications you have"], "content": "programs"},
         {"title": ["diagram", "a picture of a program"], "content": "diagram"},
         {"title": ["PROJECT-001 REQ-004", "one requirement, word for word"], "content": "PROJECT-001 REQ-004"}]
-      BYPASS_MODEL_ACCESS_CONTROL: "true"
       # This file decides, not what an earlier start saved.
       ENABLE_PERSISTENT_CONFIG: "false"
-      ENABLE_OLLAMA_API: "false"
+      OFFLINE_MODE: "true"
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      # An answer opens no page of its own, and what is shown in a frame runs no script.
+      DEFAULT_INTERFACE_SETTINGS: >-
+        {"showChangelog": false, "showUpdateToast": false, "detectArtifacts": false, "iframeSandboxAllowScripts": false,
+        "iframeSandboxAllowSameOrigin": false, "iframeSandboxAllowForms": false, "iframeSandboxAllowDownloads": false}
       # Each of these would send every question to the model a second time.
       ENABLE_TITLE_GENERATION: "false"
       ENABLE_TAGS_GENERATION: "false"
       ENABLE_FOLLOW_UP_GENERATION: "false"
       ENABLE_AUTOCOMPLETE_GENERATION: "false"
-      OFFLINE_MODE: "true"
-      # An answer or a page cannot make the browser call another site: that is how a chat is read from outside.
-      CONTENT_SECURITY_POLICY: "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' blob:; connect-src 'self' ws: wss:; form-action 'self'"
-    ports: ["127.0.0.1:6876:8080"]
-    volumes: [chat:/app/backend/data]
-    mem_limit: 1500m
+      # What this chat does not use: it asks one model, runs no code, and calls no address somebody gives it.
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_PLUGINS: "false"
+      ENABLE_TOOL_SERVERS: "false"
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_NOTES: "false"
+      ENABLE_CALENDAR: "false"
+      ENABLE_CHANNELS: "false"
+      ENABLE_AUTOMATIONS: "false"
+      ENABLE_AUTOMATION_WEBHOOKS: "false"
+      ENABLE_USER_WEBHOOKS: "false"
+      ENABLE_MEMORIES: "false"
+      ENABLE_COMMUNITY_SHARING: "false"
+      DEFAULT_MODEL_METADATA: '{"capabilities": {"file_upload": false, "file_context": false, "vision": false, "web_search": false, "image_generation": false, "code_interpreter": false, "usage": false}}'
+      # The chat page connects to its own address only: an answer or a page cannot send a chat elsewhere.
+      CONTENT_SECURITY_POLICY: "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'self'"
+    volumes: ["chat:/app/backend/data", "./chat/custom.css:/app/build/static/custom.css:ro", "./chat/loader.js:/app/build/static/loader.js:ro"]
+    labels: *files
+    networks: {chat: {aliases: [chat.aeion-core]}}
+    healthcheck:
+      test: [CMD, curl, -sf, -o, /dev/null, "http://localhost:8080/health"]
+      interval: 30s
+      start_period: 180s
+      start_interval: 2s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${CHAT_MEMORY:-1200m}
     restart: unless-stopped
 
-  # --- Projects: the container of aeion-template, with the agents. ./aeion new and ./aeion code run it on demand.
-  # It sees the folder projects/ and the registry, not the documentation, not .env, and nothing else of your machine.
+  # The pages, at /docs/.
+  bookstack:
+    image: linuxserver/bookstack:v26.12-ls304@sha256:bdee00a7d882e3cedc70aee7b2c66dcdca4d0008a1f92f764f3f6396516fa7be
+    depends_on: {db: {condition: service_healthy}}
+    environment:
+      APP_URL: "${CORE_URL:-http://127.0.0.1:${PORT:-8700}}/docs"
+      APP_KEY: ${BOOKSTACK_APP_KEY:-}
+      APP_THEME: aeion
+      APP_VIEWS_BOOKSHELVES: list
+      APP_VIEWS_BOOKSHELF: list
+      APP_VIEWS_BOOKS: list
+      API_REQUESTS_PER_MIN: "100000"
+      DISABLE_EXTERNAL_SERVICES: "true"
+      DB_HOST: db
+      DB_DATABASE: bookstack
+      DB_USERNAME: bookstack
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      AEION_TOKEN_ID: ${BOOKSTACK_TOKEN_ID:-}
+      AEION_TOKEN_SECRET: ${BOOKSTACK_TOKEN_SECRET:-}
+      AEION_ADMIN_PASSWORD: ${BOOKSTACK_ADMIN_PASSWORD:-}
+    volumes: ["bookstack:/config", "./bookstack:/config/www/themes/aeion:ro", "./bookstack/setup.sh:/custom-cont-init.d/aeion:ro"]
+    labels: *files
+    networks: {pages: {aliases: [bookstack.aeion-core]}}
+    healthcheck:
+      test: [CMD, curl, -sf, -o, /dev/null, "http://localhost/status"]
+      interval: 30s
+      start_period: 180s
+      start_interval: 2s
+    mem_limit: 512m
+    restart: unless-stopped
+  db:
+    image: mariadb:11.4.13@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b
+    command: [--innodb-buffer-pool-size=96M, --performance-schema=OFF]
+    environment:
+      MARIADB_DATABASE: bookstack
+      MARIADB_USER: bookstack
+      MARIADB_PASSWORD: ${DB_PASSWORD:-}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes: ["db:/var/lib/mysql"]
+    networks: [pages]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 30s
+      start_period: 120s
+      start_interval: 1s
+    mem_limit: 384m
+    restart: unless-stopped
+
+  # The search. Core computes the vectors, Weaviate finds the closest ones.
+  weaviate:
+    image: semitechnologies/weaviate:1.41.3@sha256:e300d41faf1cff599b567b3120c658a5bb7edc7eef8334951316cafb2ae814c2
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "false"
+      AUTHENTICATION_APIKEY_ENABLED: "true"
+      AUTHENTICATION_APIKEY_ALLOWED_KEYS: ${WEAVIATE_KEY:-}
+      AUTHENTICATION_APIKEY_USERS: core
+      AUTHORIZATION_ADMINLIST_ENABLED: "true"
+      AUTHORIZATION_ADMINLIST_USERS: core
+      AUTOSCHEMA_ENABLED: "false"
+      DEFAULT_VECTORIZER_MODULE: none
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      CLUSTER_HOSTNAME: node1
+      DISABLE_TELEMETRY: "true"
+      GOMEMLIMIT: 300MiB
+    volumes: ["weaviate:/var/lib/weaviate"]
+    networks: {search: {aliases: [weaviate.aeion-core]}}
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 448m
+    restart: unless-stopped
+
+  # The container of aeion-template, with the coding agents. ./aeion new and ./aeion code run it on demand.
+  # It sees projects/ and what Core gives to agents, and no other file of your machine. Docker Desktop lets it reach the services there.
   workspace:
     profiles: [work]
     build:
       context: *template
-      args: {UID: "${AEION_UID:-1000}"}
+      args: {UID: "${WORK_UID:-1000}"}
     image: aeion-core-workspace
     init: true
+    depends_on: {core: {condition: service_healthy}}
+    # The tools of aeion-template give a token to this machine or over https only: in here, 127.0.0.1:8700 is Core.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        node -e '
+          const net = require("net")
+          net.createServer(asked => {
+            const core = net.connect(8700, "core")
+            asked.pipe(core).pipe(asked)
+            asked.on("error", () => core.destroy())
+            core.on("error", () => asked.destroy())
+          }).listen(8700, "127.0.0.1")' &
+        exec "$$@"
+      - workspace
+    command: [bash]
     environment:
       TEMPLATE: *template
-      AEION_REGISTRY: ${REGISTRY_URL:-http://registry:8787}
-      AEION_FRAMEWORK_TOKEN: ${REGISTRY_TOKEN:-}
-    volumes: ["./projects:/workspaces", "home:/home/dev"]
+      AEION_REGISTRY: http://127.0.0.1:8700
+      AEION_FRAMEWORK_TOKEN: ${CORE_TOKEN:-}
+    volumes: ["${PROJECTS:-./projects}:/workspaces", "home:/home/dev"]
     networks: [work]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-networks: {work: {}}
+networks:
+  work: {}
+  chat: *inside
+  pages: *inside
+  search: *inside
 volumes: {db: {}, bookstack: {}, weaviate: {}, chat: {}, home: {}}

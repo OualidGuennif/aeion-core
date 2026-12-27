@@ -1,0 +1,14 @@
+# What aeion-framework's server and checker need, at the versions it was tested with.
+cryptography==50.0.2
+fastapi==0.168.0
+httpx==0.29.0
+jsonschema==4.26.0
+mcp==2.3.0
+uvicorn==0.56.0
+# The pages, the search and the sign-in.
+markdown-it-py==4.3.0
+numpy==2.5.5
+onnxruntime==1.32.0
+pyjwt==2.15.1
+pyyaml==6.0.4
+tokenizers==0.23.3
