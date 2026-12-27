@@ -106,6 +106,11 @@ class Weaviate:
             source, stamp = (one["valueText"] for one in body["match"]["where"]["operands"])
             self.rows = {name: one for name, one in self.rows.items() if one["properties"]["source"] != source or one["properties"]["stamp"] == stamp}
             return httpx.Response(200, json={})
+        if whole := re.search(r"Get\{(\w+)\(limit:\d+,where:", body["query"]):
+            near = [(json.loads(source), int(first), int(last)) for source, first, last in
+                    re.findall(r'valueText:("(?:[^"\\]|\\.)*")\},\{[^}]*valueInt:(-?\d+)\},\{[^}]*valueInt:(-?\d+)\}', body["query"])]
+            return httpx.Response(200, json={"data": {"Get": {whole[1]: [one["properties"] for one in self.rows.values() if one["class"] == whole[1] and any(
+                one["properties"]["source"] == source and first <= one["properties"]["part"] <= last for source, first, last in near)]}}})
         found = {}
         if not all(name in self.classes for name in re.findall(r"q\d:(\w+)\(", body["query"])):
             return httpx.Response(422)

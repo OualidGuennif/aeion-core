@@ -36,7 +36,7 @@ RULES = """You answer questions about an organization's projects from the docume
 - `conversation` is what was said before. Use it to understand the question.
 - `unknown_ids` are in no specification: say it. With a `specification_problem`, say that the exact requirement could not be
   given, and why. When `complete` is false, say that part of what binds the requirement is not shown.
-- You see only the passages a search found. When they do not answer, say that the pages found do not say it, and what is missing.
+- You see only the passages a search found, and `[…]` stands for a part you do not see. When they do not answer, say that the pages found do not say it, and what is missing.
   Never claim that no such page or rule exists, and never guess.
 - Answer in the language of the question, short and direct. Write Markdown for a person, never JSON."""
 
@@ -290,7 +290,8 @@ async def answer(messages, index, specs, model, number=lambda *_: None, chat="")
         first = "\n\n---\n\n".join([*exactly, *filter(None, [given.get("specification_problem")])])
         yield "text", "\n\n".join(filter(None, [release.add(first) + release.end(), closest(found)]))
         return
-    yield "status", f"Reading {len(found)} passages"
+    near, found = found, await run_in_threadpool(index.whole, found)
+    yield "status", f"Reading {len(near)} passages"
     # An exact question was answered without the model: it does not learn it now.
     talk = [one for at, one in enumerate(messages[:-1]) if not is_exact(one["content"] if one["role"] == "user" else messages[at - 1]["content"] if at else "")]
     given |= {"question": question, "conversation": [one | {"content": OURS.sub("", one["content"]).replace("\\<", "<")} for one in talk[-HISTORY:]],
@@ -302,5 +303,5 @@ async def answer(messages, index, specs, model, number=lambda *_: None, chat="")
             if text := release.add(piece):
                 yield "text", text
     except ModelFailed as error:
-        end = f"\n\nThe model {'stopped' if spoke else 'did not answer'} ({error}). The closest passages:\n\n{closest(found)}"
+        end = f"\n\nThe model {'stopped' if spoke else 'did not answer'} ({error}). The closest passages:\n\n{closest(near)}"
     yield "text", release.end() + (end or ("\n\n**Sources**\n" + "\n".join(source(found[at - 1], at) for at in sorted(release.cited)) if release.cited else ""))

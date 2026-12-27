@@ -2,10 +2,12 @@
 
     docker compose run --rm --no-deps -v ./tests:/app/tests:ro core python -m unittest discover -s tests -t ."""
 import asyncio
+import itertools
 import json
 import logging
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -130,7 +132,7 @@ def pieces(question, writer=answer.Model(), specs=SPECS, found=FOUND, before=(),
     """The answer as it leaves, piece after piece."""
     async def collect():
         messages = [*before, {"role": "user", "content": question}]
-        return [text async for kind, text in answer.answer(messages, mock.Mock(search=lambda *_: found), specs, writer, number) if kind == "text"]
+        return [text async for kind, text in answer.answer(messages, mock.Mock(search=lambda *_: found, whole=lambda found: found), specs, writer, number) if kind == "text"]
     return asyncio.run(collect())
 
 
@@ -151,8 +153,8 @@ class Passages(unittest.TestCase):
         for text in ("\n\n".join(f"| {n} | " + "word " * 120 for n in range(12)), "\n".join(f"| {n} | " + "word " * 120 for n in range(12)),
                      "x" * 3000, "word " * 900, "x" * 600 + "\n\n" + "y" * 599):
             cut = [body for _, _, body in search.passages(text)]
-            self.assertLessEqual(max(map(len, cut)), search.PASSAGE_CHARS)
-            self.assertEqual("".join("".join(cut).split()), "".join(text.split()))
+            self.assertLessEqual(max(len(one.rstrip()) for one in cut), search.PASSAGE_CHARS)
+            self.assertEqual("".join(cut), text.rstrip())
 
     def test_a_passage_leads_to_the_heading_the_page_shows(self):
         text = "## A `b` & c\n\nx\n\n## Same\n\ny\n\n## Same\n\nz\n\n## Été 2026!\n\nt\n\n## [A link](x.md) _here_\n\nu"
@@ -161,6 +163,11 @@ class Passages(unittest.TestCase):
     def test_a_page_people_wrote_is_cut_by_its_headings_too(self):
         said = '<p id="a">Start.</p><h2 id="bkmrk-tone">Tone <b>here</b></h2><ul><li>One</li><li>Two</li></ul><table><tr><td>a</td><td>b</td></tr></table><h3 id="bkmrk-low">Low</h3><p>End &amp; more.</p>'
         self.assertEqual(search.written(said), [("", "", "Start."), ("Tone here", "bkmrk-tone", "- One\n- Two\na | b"), ("Tone here › Low", "bkmrk-low", "End & more.")])
+
+    def test_two_headings_without_an_address_do_not_run_together(self):
+        """BookStack gives an address to a heading at the top of a page, not to one inside a box."""
+        said = "".join(f"<div><h3>{name}</h3>{text}</div>" for name, text in (("Note", "<p>One.</p>"), ("Empty", ""), ("Note", "<p>Two.</p>")))
+        self.assertEqual(search.written(said), [("Note", "", "One.\n\nTwo.")])
 
 
 class Hostile(unittest.TestCase):
@@ -592,9 +599,149 @@ class Searching(unittest.TestCase):
         self.assertIn("Livraison à l'étranger", [one.title for one in after[:2]])
         self.assertEqual(self.world.index.search("cancelled refund key", "Quand partent les colis ?")[0].title, self.world.index.search("cancelled refund key")[0].title)
 
+    def test_a_table_cut_in_passages_is_given_whole(self):
+        rows = [f"| Pelican {at} | {'fish ' * 40}{at} |" for at in range(24)]
+        self.world.write("knowledge/birds.md", "\n".join(["# Birds", "", "Before.", "", "## Meals", "", "| Bird | Meal |", "| --- | --- |", *rows, "", "## Nests", "", "Of straw."]))
+        self.world.turn()
+        found = self.world.index.search("what does the pelican eat, which meal of fish")
+        meals = [one for one in found if one.heading == "Meals"]
+        self.assertEqual((len(meals), any(all(row in one.text for row in rows) for one in meals)), (2, False))
+        whole = self.world.index.whole(found)
+        meal, = [one for one in whole if one.heading == "Meals"]  # The two passages are one.
+        self.assertEqual(meal.text.splitlines(), ["| Bird | Meal |", "| --- | --- |", *rows])
+        self.assertEqual([(one.link, one.heading) for one in whole], list(dict.fromkeys((one.link, one.heading) for one in found)))
+
+    def test_a_section_without_end_is_given_around_the_passage_and_says_so(self):
+        lines = [f"- line {at} {'word ' * 30}" for at in range(300)]
+        self.world.write("knowledge/long.md", "# Long\n\n" + "\n".join(lines))
+        self.world.turn()
+        every = self.kept("shop/knowledge/long.md")
+        one = every[len(every) // 2]
+        whole, = self.world.index.whole([one])
+        self.assertTrue(whole.text.startswith("[…]\n") and whole.text.endswith("\n[…]") and one.text in whole.text)
+        self.assertTrue(search.SECTION_CHARS / 2 < len(whole.text) <= search.SECTION_CHARS + 30, len(whole.text))
+        together = self.world.index.whole(every)
+        self.assertEqual(sum(one.text.count(f"- line {at} ") for one in together for at in range(300)), 300)  # Each line once.
+
+    def test_a_section_of_small_passages_says_where_it_goes_on(self):
+        rows = [f"| {at} | {'w' * 604} |" for at in range(40)]  # Two do not fit in one passage.
+        self.world.write("knowledge/rows.md", "# Rows\n\n" + "\n".join(["| N | W |", "| --- | --- |", *rows]))
+        self.world.turn()
+        first = next(one for one in self.kept("shop/knowledge/rows.md") if "| 0 |" in one.text)
+        whole, = self.world.index.whole([first])
+        self.assertTrue(whole.text.endswith("\n[…]") and not whole.text.startswith("[…]"))
+
+    def test_a_long_row_stays_one_row(self):
+        row = f"| Key | {'some words ' * 260}end |"
+        self.world.write("knowledge/row.md", f"# Row\n\n| A | B |\n| --- | --- |\n{row}\n| Last | row |")
+        self.world.turn()
+        found = next(one for one in self.kept("shop/knowledge/row.md") if "| Key |" in one.text)
+        whole, = self.world.index.whole([found])
+        self.assertEqual(whole.text.splitlines()[-2:], [row, "| Last | row |"])
+
+    def assertWhole(self, *lines):
+        """This table is cut, and `whole` gives it back exactly from each of its passages."""
+        text = "\n".join(lines)
+        self.world.write("knowledge/table.md", f"# Table\n\n{text}")
+        self.world.turn()
+        every = self.kept("shop/knowledge/table.md")
+        self.assertGreater(len(every), 1)
+        for one in every:
+            self.assertEqual(self.world.index.whole([one])[0].text, text)
+
+    def test_rows_without_a_closing_pipe_stay_apart(self):
+        self.assertWhole("| Bird | Meal", "| --- | ---", *(f"| Pelican {at} | {'fish ' * 20}{at}" for at in range(40)))
+
+    def test_a_long_row_of_many_cells_stays_one_row(self):
+        for shift in range(8):  # The cut falls at each place of a cell, right after a pipe too.
+            self.assertWhole("| A | B |", "| --- | --- |", f"| {'x' * shift}y | {'ab cd | ' * 400}end |", "| Last | row |")
+
+    def test_a_row_cut_in_its_padding_stays_one_row(self):
+        self.assertWhole("| A | B |", "| --- | --- |", *(f"| {'some words ' * 60}{at}{' ' * 700} | {'more words ' * 50}{at} |" for at in range(3)))
+
+    def test_two_rows_and_one_long_row_are_not_the_same(self):
+        heron, pelican = "| Heron | " + ("fish " * 128).strip(), f"| Pelican | {'frog ' * 127}|"
+        for lines in ([heron, pelican], [pelican, heron], [heron + " " * 700 + pelican]):
+            self.assertWhole(*lines)
+
+    def test_any_section_is_cut_and_given_back_exactly(self):
+        """What a passage was separated by cannot be guessed: each rule that tried broke another table. So many shapes are tried, not a few."""
+        chance, count = random.Random(187), itertools.count(1000)
+
+        def words(size, between=" "):
+            return between.join(f"w{next(count)}" for _ in range(size // 6 + 1))
+
+        kinds = [[lambda size, pad: f"| {words(size)} |", lambda size, pad: f"| {words(size)}"],  # Rows, closed or not.
+                 [lambda size, pad: f"| {words(size // 2)}{pad}| {words(size // 2)}{pad}|"],
+                 [lambda size, pad: " " * chance.choice([0, 2, 4, 8]) + words(size)],  # Code.
+                 [lambda size, pad: f"- {words(size)}", lambda size, pad: f"  - {words(size)}"],
+                 [lambda size, pad: words(size) + chance.choice(["", "  "])],
+                 [lambda size, pad: f"{words(90)} {words(size, '')}"]]
+
+        def block():
+            size, pad, kind = chance.choice([20, 90, 590, 600, 610, 1190, 1200, 1210, 2600]), " " * chance.choice([1, 1, 30, 700, 1300]), chance.choice(kinds)
+            return "\n".join(chance.choice(kind)(size, pad) for _ in range(chance.choice([1, 2, 4] if size > 500 else [2, 9, 30])))
+
+        texts = {}
+        for page in range(30):
+            for part in range(6):
+                texts[f"Part {page} {part}"] = "".join(block() + chance.choice(["\n", "\n\n", "\n\n\n", "\n   \n"]) for _ in range(chance.randint(1, 5))).rstrip()
+            self.world.write(f"knowledge/made/{page}.md", f"# Made {page}\n\n" + "\n\n".join(f"## {name}\n\n{text}" for name, text in texts.items() if name.startswith(f"Part {page} ")))
+        self.world.turn()
+        long, pieces = 0, {}
+        for page in range(30):
+            for one in self.kept(f"shop/knowledge/made/{page}.md"):
+                text, whole = texts[one.heading], self.world.index.whole([one])[0].text
+                pieces.setdefault(one.heading, []).append(one.text)
+                inside = whole.removeprefix("[…]\n").removesuffix("\n[…]")
+                self.assertEqual((text.count(inside), one.text.rstrip() in inside), (1, True), one.heading)
+                before, after = text.split(inside)
+                self.assertEqual((whole.startswith("[…]\n"), whole.endswith("\n[…]")), (bool(before), bool(after)), one.heading)
+                self.assertTrue(len(text) > search.SECTION_CHARS or whole == text, one.heading)
+                long += bool(before or after)
+        self.assertEqual({name: "".join(found) for name, found in pieces.items()}, texts)
+        self.assertLessEqual(max(len(one.rstrip()) for found in pieces.values() for one in found), search.PASSAGE_CHARS)
+        self.assertTrue(long and sum(map(len, pieces.values())) > 2 * len(texts))  # Both cases were met.
+
+    def test_a_long_block_of_code_keeps_its_indentation(self):
+        yaml = "\n".join(f"  bird{at}:\n    pelican:\n      - eats: fish {at}\n        when: {'noon ' * 5}{at}" for at in range(40))
+        self.world.write("knowledge/config.md", f"# Config\n\n## Birds\n\n{yaml}\n")
+        self.world.turn()
+        found = [one for one in self.world.index.search("pelican eats fish at noon") if one.heading == "Birds"]
+        self.assertEqual(len(found), 2)
+        for one in found:
+            self.assertIn(f"\n{one.text}\n", f"\n{yaml}\n")  # Whole lines, with their first spaces and nothing after the last one.
+            self.assertEqual(self.world.index.whole([one])[0].text, yaml)
+
+    def test_a_description_stays_apart_from_the_text_after_it(self):
+        self.world.write("knowledge/said.md", "---\ntitle: Said\ndescription: About pelicans.\n---\n\nThey eat fish.\n")
+        self.world.turn()
+        for one in self.kept("shop/knowledge/said.md"):
+            self.assertEqual(self.world.index.whole([one])[0].text, "About pelicans.\n\nThey eat fish.")
+
+    def test_two_versions_of_a_page_are_never_mixed(self):
+        text = "# Page\n\n" + "\n".join(f"- old {at} {'word ' * 30}" for at in range(20))
+        self.world.write("knowledge/page.md", text)
+        self.world.turn()
+        old = next(one for one in self.world.index.search("old word") if one.title == "Page")
+        self.world.write("knowledge/page.md", text.replace("old", "new"))
+        self.world.turn()
+        self.assertEqual(self.world.index.whole([old]), [old])
+
+    def kept(self, source):
+        rows = sorted((row["properties"] for row in self.world.weaviate.rows.values() if row["properties"]["source"] == source), key=lambda one: one["part"])
+        return [search.Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"], row["stamp"]) for row in rows]
+
+    def test_the_passages_stay_when_the_rest_is_away(self):
+        found = self.world.index.search("cancelled refund key")
+        self.world.weaviate.away = True
+        with self.assertLogs("aeion-core", "WARNING"):
+            self.assertEqual(self.world.index.whole(found), found)
+        self.assertEqual(self.world.index.whole([]), [])
+
     def test_no_question_breaks_it(self):
         for question in ('"', "'", "*", "}}{", "\\", "\\\"", "\x00", "é" * 3000, "{}", "😀", "\ud83d", "\u2028", "", "a\nb"):
-            self.world.index.search(question, question)
+            self.world.index.whole(self.world.index.search(question, question))
 
     def test_the_search_that_is_away_says_so(self):
         self.world.weaviate.away = True
