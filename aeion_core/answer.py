@@ -1,6 +1,7 @@
 """From a question to an answer. An exact question never meets a model; every other one is answered from what was found."""
 import json
 import re
+from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +15,7 @@ SHORT = 300
 EXACT = re.compile(rf"({ID.pattern}(?:[ ,]{{1,3}}{ID.pattern})*) ?[?.!]?")
 DRAW = re.compile(rf"/?DIAGRAM((?: (?:MAP|STATES|DATA|{ID.pattern}))*) ?[?.!]?")
 LIST = re.compile(r"/?(?:PROGRAMS|PROGRAMMES|SPECS) ?[?.!]?")
-PASSAGES, CLOSEST, HISTORY, LONGEST = 8, 5, 6, 2000
+PASSAGES, CLOSEST, RECENT, HISTORY, LONGEST = 8, 5, 20, 6, 2000
 # An address: with its scheme, without it (//host), or as www. A browser takes a backslash for a slash.
 ADDRESS = re.compile(r"(?:\b(?:https?|ftp|wss?)\s*:|(?<![\\/])[\\/]{2,}+(?=[\w-]+\.\w|\d{7}|0x|\[)|\bwww\.)(?:\([^\s()]*\)|[^\s()<>\"'`\]|])*", re.I)
 IMAGE = re.compile(r"!\[([^\[\]]*)\]\s*(?:\([^()]*\)|\[[^\[\]]*\])?")
@@ -50,19 +51,22 @@ class Model:
     def __init__(self, url="", name="", key="", effort="", http=None):
         self.url, self.name, self.effort = url.rstrip("/"), name, effort
         # A model that says nothing for a minute is gone, and its place is free again.
-        self.http = http or httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), headers={"Authorization": f"Bearer {key}"} if key else {})
+        headers = {"User-Agent": "aeion-core"} | ({"Authorization": f"Bearer {key}"} if key else {})
+        self.http = http or httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), headers=headers)
 
     def __bool__(self):
         return bool(self.url and self.name)
 
-    async def __call__(self, prompt):
-        """The pieces of its answer, as they come."""
+    async def __call__(self, prompt, opening):
+        """The pieces of its answer, as they come. `opening` is the first message: it gives the conversation its number, which
+        OpenCode Go requires and others ignore."""
         body = {"model": self.name, "stream": True, "messages": [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]}
         if self.effort:
             body["reasoning_effort"] = self.effort
         said = False
         try:
-            async with self.http.stream("POST", f"{self.url}/chat/completions", json=body) as answer:
+            number = {"x-opencode-session": str(uuid5(NAMESPACE_URL, opening))}
+            async with self.http.stream("POST", f"{self.url}/chat/completions", json=body, headers=number) as answer:
                 answer.raise_for_status()
                 async for line in answer.aiter_lines():
                     if not line.startswith("data:") or line[5:].strip() == "[DONE]":
@@ -255,6 +259,7 @@ def closest(found):
 async def answer(messages, index, specs, model, number=lambda *_: None):
     """The answer to the last question, as pairs: ("status", what happens now) and ("text", the next piece). A piece is never
     taken back."""
+    opening, messages = messages[0]["content"], messages[-RECENT:]
     question = messages[-1]["content"]
     if said := await run_in_threadpool(direct, question, specs):
         release = Release(addresses(said), number=number)
@@ -293,7 +298,7 @@ async def answer(messages, index, specs, model, number=lambda *_: None):
               "passages": [{"number": at, "from": one.place, "title": one.title, "heading": one.heading, "text": one.text} for at, one in enumerate(found, 1)]}
     release, end, spoke = Release(addresses(given), found, number), "", False
     try:
-        async for piece in model(json.dumps(given, ensure_ascii=False)):
+        async for piece in model(json.dumps(given, ensure_ascii=False), opening):
             spoke = True
             if text := release.add(piece):
                 yield "text", text

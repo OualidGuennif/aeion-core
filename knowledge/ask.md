@@ -32,8 +32,8 @@ MODEL_KEY=
 MODEL_EFFORT=high
 ```
 
-Then run `./aeion up` again. The model receives the question, the last six messages, eight passages, and the requirements the question
-names. With a model on your machine, nothing leaves it.
+Then run `./aeion up` again. The model receives the question, the last six messages, eight passages, the requirements the question
+names, and a number for the conversation. With a model on your machine, nothing leaves it.
 
 ## What an answer cannot do
 
