@@ -2,10 +2,12 @@
 
     docker compose run --rm --no-deps -v ./tests:/app/tests:ro core python -m unittest discover -s tests -t ."""
 import asyncio
+import itertools
 import json
 import logging
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -150,8 +152,8 @@ class Passages(unittest.TestCase):
         for text in ("\n\n".join(f"| {n} | " + "word " * 120 for n in range(12)), "\n".join(f"| {n} | " + "word " * 120 for n in range(12)),
                      "x" * 3000, "word " * 900, "x" * 600 + "\n\n" + "y" * 599):
             cut = [body for _, _, body in search.passages(text)]
-            self.assertLessEqual(max(map(len, cut)), search.PASSAGE_CHARS)
-            self.assertEqual("".join("".join(cut).split()), "".join(text.split()))
+            self.assertLessEqual(max(len(one.rstrip()) for one in cut), search.PASSAGE_CHARS)
+            self.assertEqual("".join(cut), text.rstrip())
 
     def test_a_passage_leads_to_the_heading_the_page_shows(self):
         text = "## A `b` & c\n\nx\n\n## Same\n\ny\n\n## Same\n\nz\n\n## Été 2026!\n\nt\n\n## [A link](x.md) _here_\n\nu"
@@ -160,6 +162,11 @@ class Passages(unittest.TestCase):
     def test_a_page_people_wrote_is_cut_by_its_headings_too(self):
         said = '<p id="a">Start.</p><h2 id="bkmrk-tone">Tone <b>here</b></h2><ul><li>One</li><li>Two</li></ul><table><tr><td>a</td><td>b</td></tr></table><h3 id="bkmrk-low">Low</h3><p>End &amp; more.</p>'
         self.assertEqual(search.written(said), [("", "", "Start."), ("Tone here", "bkmrk-tone", "- One\n- Two\na | b"), ("Tone here › Low", "bkmrk-low", "End & more.")])
+
+    def test_two_headings_without_an_address_do_not_run_together(self):
+        """BookStack gives an address to a heading at the top of a page, not to one inside a box."""
+        said = "".join(f"<div><h3>{name}</h3>{text}</div>" for name, text in (("Note", "<p>One.</p>"), ("Empty", ""), ("Note", "<p>Two.</p>")))
+        self.assertEqual(search.written(said), [("Note", "", "One.\n\nTwo.")])
 
 
 class Hostile(unittest.TestCase):
@@ -631,35 +638,91 @@ class Searching(unittest.TestCase):
         whole, = self.world.index.whole([found])
         self.assertEqual(whole.text.splitlines()[-2:], [row, "| Last | row |"])
 
-    def whole_from_each(self, *lines):
-        """The lines of this table, as `whole` gives them from each of its passages. It is cut, and fits the limit."""
-        self.world.write("knowledge/table.md", "# Table\n\n" + "\n".join(lines))
+    def assertWhole(self, *lines):
+        """This table is cut, and `whole` gives it back exactly from each of its passages."""
+        text = "\n".join(lines)
+        self.world.write("knowledge/table.md", f"# Table\n\n{text}")
         self.world.turn()
-        every = self.kept("shop/knowledge/table.md")[1:]  # The first one is its description.
+        every = self.kept("shop/knowledge/table.md")
         self.assertGreater(len(every), 1)
-        return [self.world.index.whole([one])[0].text.splitlines() for one in every]
+        for one in every:
+            self.assertEqual(self.world.index.whole([one])[0].text, text)
 
     def test_rows_without_a_closing_pipe_stay_apart(self):
-        rows = ["| Bird | Meal", "| --- | ---", *(f"| Pelican {at} | {'fish ' * 20}{at}" for at in range(40))]
-        for given in self.whole_from_each(*rows):
-            self.assertEqual(given, rows)
+        self.assertWhole("| Bird | Meal", "| --- | ---", *(f"| Pelican {at} | {'fish ' * 20}{at}" for at in range(40)))
 
     def test_a_long_row_of_many_cells_stays_one_row(self):
         for shift in range(8):  # The cut falls at each place of a cell, right after a pipe too.
-            rows = ["| A | B |", "| --- | --- |", f"| {'x' * shift}y | {'ab cd | ' * 400}end |", "| Last | row |"]
-            for given in self.whole_from_each(*rows):
-                self.assertEqual(given, rows)
+            self.assertWhole("| A | B |", "| --- | --- |", f"| {'x' * shift}y | {'ab cd | ' * 400}end |", "| Last | row |")
 
     def test_a_row_cut_in_its_padding_stays_one_row(self):
-        rows = [f"| {'some words ' * 60}{at}{' ' * 700} | {'more words ' * 50}{at} |" for at in range(3)]
-        for given in self.whole_from_each("| A | B |", "| --- | --- |", *rows):
-            self.assertEqual([" ".join(line.split()) for line in given[2:]], [" ".join(row.split()) for row in rows])
+        self.assertWhole("| A | B |", "| --- | --- |", *(f"| {'some words ' * 60}{at}{' ' * 700} | {'more words ' * 50}{at} |" for at in range(3)))
+
+    def test_two_rows_and_one_long_row_are_not_the_same(self):
+        heron, pelican = "| Heron | " + ("fish " * 128).strip(), f"| Pelican | {'frog ' * 127}|"
+        for lines in ([heron, pelican], [pelican, heron], [heron + " " * 700 + pelican]):
+            self.assertWhole(*lines)
+
+    def test_any_section_is_cut_and_given_back_exactly(self):
+        """What a passage was separated by cannot be guessed: each rule that tried broke another table. So many shapes are tried, not a few."""
+        chance, count = random.Random(187), itertools.count(1000)
+
+        def words(size, between=" "):
+            return between.join(f"w{next(count)}" for _ in range(size // 6 + 1))
+
+        kinds = [[lambda size, pad: f"| {words(size)} |", lambda size, pad: f"| {words(size)}"],  # Rows, closed or not.
+                 [lambda size, pad: f"| {words(size // 2)}{pad}| {words(size // 2)}{pad}|"],
+                 [lambda size, pad: " " * chance.choice([0, 2, 4, 8]) + words(size)],  # Code.
+                 [lambda size, pad: f"- {words(size)}", lambda size, pad: f"  - {words(size)}"],
+                 [lambda size, pad: words(size) + chance.choice(["", "  "])],
+                 [lambda size, pad: f"{words(90)} {words(size, '')}"]]
+
+        def block():
+            size, pad, kind = chance.choice([20, 90, 590, 600, 610, 1190, 1200, 1210, 2600]), " " * chance.choice([1, 1, 30, 700, 1300]), chance.choice(kinds)
+            return "\n".join(chance.choice(kind)(size, pad) for _ in range(chance.choice([1, 2, 4] if size > 500 else [2, 9, 30])))
+
+        texts = {}
+        for page in range(30):
+            for part in range(6):
+                texts[f"Part {page} {part}"] = "".join(block() + chance.choice(["\n", "\n\n", "\n\n\n", "\n   \n"]) for _ in range(chance.randint(1, 5))).rstrip()
+            self.world.write(f"knowledge/made/{page}.md", f"# Made {page}\n\n" + "\n\n".join(f"## {name}\n\n{text}" for name, text in texts.items() if name.startswith(f"Part {page} ")))
+        self.world.turn()
+        long, pieces = 0, {}
+        for page in range(30):
+            for one in self.kept(f"shop/knowledge/made/{page}.md"):
+                text, whole = texts[one.heading], self.world.index.whole([one])[0].text
+                pieces.setdefault(one.heading, []).append(one.text)
+                inside = whole.removeprefix("[…]\n").removesuffix("\n[…]")
+                self.assertEqual((text.count(inside), one.text.rstrip() in inside), (1, True), one.heading)
+                before, after = text.split(inside)
+                self.assertEqual((whole.startswith("[…]\n"), whole.endswith("\n[…]")), (bool(before), bool(after)), one.heading)
+                self.assertTrue(len(text) > search.SECTION_CHARS or whole == text, one.heading)
+                long += bool(before or after)
+        self.assertEqual({name: "".join(found) for name, found in pieces.items()}, texts)
+        self.assertLessEqual(max(len(one.rstrip()) for found in pieces.values() for one in found), search.PASSAGE_CHARS)
+        self.assertTrue(long and sum(map(len, pieces.values())) > 2 * len(texts))  # Both cases were met.
+
+    def test_a_long_block_of_code_keeps_its_indentation(self):
+        yaml = "\n".join(f"  bird{at}:\n    pelican:\n      - eats: fish {at}\n        when: {'noon ' * 5}{at}" for at in range(40))
+        self.world.write("knowledge/config.md", f"# Config\n\n## Birds\n\n{yaml}\n")
+        self.world.turn()
+        found = [one for one in self.world.index.search("pelican eats fish at noon") if one.heading == "Birds"]
+        self.assertEqual(len(found), 2)
+        for one in found:
+            self.assertIn(f"\n{one.text}\n", f"\n{yaml}\n")  # Whole lines, with their first spaces and nothing after the last one.
+            self.assertEqual(self.world.index.whole([one])[0].text, yaml)
+
+    def test_a_description_stays_apart_from_the_text_after_it(self):
+        self.world.write("knowledge/said.md", "---\ntitle: Said\ndescription: About pelicans.\n---\n\nThey eat fish.\n")
+        self.world.turn()
+        for one in self.kept("shop/knowledge/said.md"):
+            self.assertEqual(self.world.index.whole([one])[0].text, "About pelicans.\n\nThey eat fish.")
 
     def test_two_versions_of_a_page_are_never_mixed(self):
         text = "# Page\n\n" + "\n".join(f"- old {at} {'word ' * 30}" for at in range(20))
         self.world.write("knowledge/page.md", text)
         self.world.turn()
-        old = self.kept("shop/knowledge/page.md")[1]
+        old = next(one for one in self.world.index.search("old word") if one.title == "Page")
         self.world.write("knowledge/page.md", text.replace("old", "new"))
         self.world.turn()
         self.assertEqual(self.world.index.whole([old]), [old])

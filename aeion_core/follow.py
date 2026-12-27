@@ -13,11 +13,12 @@ LOOK, AGAIN, RETRY = 10, 60, 5  # Seconds between two looks at the folders, at B
 
 
 def of_pages(view, addresses):
-    """(source, its passages) for each page of Git that has its address. Its description comes first: it says what the page is about."""
+    """(source, its passages) for each page of Git that has its address. Its description comes first: it says what the page is about.
+    It ends with an empty line, for the text before the first heading has the same address."""
     for key, page in view.pages.items():
         if link := addresses.page(key):
             found = [Passage(key, f"{link}#{anchor}" if anchor else link, page.title, where, text) for where, anchor, text in passages(page.text)]
-            yield key, [Passage(key, link, page.title, "", page.description or page.title)] * bool(page.description or not found) + found
+            yield key, [Passage(key, link, page.title, "", f"{page.description or page.title}\n\n")] * bool(page.description or not found) + found
 
 
 def of_programs(view, addresses):
