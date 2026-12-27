@@ -313,8 +313,10 @@ class Index:
             first, last = min(texts), max(texts)
             text = "[…]" if (*section, first - 1) in held else ""
             for at in sorted(texts):
-                row = text.rpartition("\n")[2].strip()  # A row of a table longer than a passage was cut between two words.
-                text += (" " if row.startswith("|") and not row.endswith("|") else "\n") * bool(text) + texts[at]
+                # One line cut in two: the next word did not fit in the passage, or only the second piece closes the row of a table.
+                row, line, more = text.rpartition("\n")[2], texts.get(at - 1, "").rpartition("\n")[2], texts[at].partition("\n")[0]
+                inside = at > first and (len(line) + len(more.split()[0]) + 2 >= PASSAGE_CHARS or row.startswith("|") and not row.endswith("|") and more.endswith("|"))
+                text += (" " if inside else "\n") * bool(text) + texts[at]
             text += "\n[…]" * ((*section, last + 1) in held)
             complete.append(replace(one, text=text))
         return complete

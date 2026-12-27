@@ -631,6 +631,30 @@ class Searching(unittest.TestCase):
         whole, = self.world.index.whole([found])
         self.assertEqual(whole.text.splitlines()[-2:], [row, "| Last | row |"])
 
+    def whole_from_each(self, *lines):
+        """The lines of this table, as `whole` gives them from each of its passages. It is cut, and fits the limit."""
+        self.world.write("knowledge/table.md", "# Table\n\n" + "\n".join(lines))
+        self.world.turn()
+        every = self.kept("shop/knowledge/table.md")[1:]  # The first one is its description.
+        self.assertGreater(len(every), 1)
+        return [self.world.index.whole([one])[0].text.splitlines() for one in every]
+
+    def test_rows_without_a_closing_pipe_stay_apart(self):
+        rows = ["| Bird | Meal", "| --- | ---", *(f"| Pelican {at} | {'fish ' * 20}{at}" for at in range(40))]
+        for given in self.whole_from_each(*rows):
+            self.assertEqual(given, rows)
+
+    def test_a_long_row_of_many_cells_stays_one_row(self):
+        for shift in range(8):  # The cut falls at each place of a cell, right after a pipe too.
+            rows = ["| A | B |", "| --- | --- |", f"| {'x' * shift}y | {'ab cd | ' * 400}end |", "| Last | row |"]
+            for given in self.whole_from_each(*rows):
+                self.assertEqual(given, rows)
+
+    def test_a_row_cut_in_its_padding_stays_one_row(self):
+        rows = [f"| {'some words ' * 60}{at}{' ' * 700} | {'more words ' * 50}{at} |" for at in range(3)]
+        for given in self.whole_from_each("| A | B |", "| --- | --- |", *rows):
+            self.assertEqual([" ".join(line.split()) for line in given[2:]], [" ".join(row.split()) for row in rows])
+
     def test_two_versions_of_a_page_are_never_mixed(self):
         text = "# Page\n\n" + "\n".join(f"- old {at} {'word ' * 30}" for at in range(20))
         self.world.write("knowledge/page.md", text)
