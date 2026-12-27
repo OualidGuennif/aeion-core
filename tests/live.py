@@ -92,6 +92,8 @@ known = docker("compose", "exec", "-T", "chat", "python", "-c", "import pathlib,
                "' '.join(p.read_text() for n in ('config.py','env.py','utils/security_headers.py') for p in [pathlib.Path('/app/backend/open_webui')/n]))))").stdout
 unknown = [name for name in settings if name not in known]
 check(f"each of the {len(settings)} settings of the chat is one it reads{unknown or ''}", len(settings) > 30 and not unknown)
+# Without it the chat would send these letters as they are, and all conversations would share one number.
+check("the chat still knows {{CHAT_ID}}", "{{CHAT_ID}}" in docker("compose", "exec", "-T", "chat", "cat", "/app/backend/open_webui/utils/headers.py").stdout)
 
 person = json.loads(ask("/api/v1/auths/signin", {"email": "", "password": ""}, {"X-Aeion-Email": "evil@example.test", "X-Aeion-Role": "user"})[1])
 check("a name somebody gives himself is dropped", (person["email"], person["role"]) == ("admin@localhost", "admin"))

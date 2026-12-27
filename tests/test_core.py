@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+import uuid
 import zlib
 
 from axiom_service.service import release_store
@@ -117,7 +118,7 @@ def html(text, link=lambda href, image=False: href, number=lambda *_: None):
 
 def model(*pieces):
     """A model that writes these pieces, and keeps what it was asked in `asked`."""
-    async def write(prompt, opening):
+    async def write(prompt, chat):
         write.asked = json.loads(prompt)
         for piece in pieces:
             yield piece
@@ -804,16 +805,12 @@ class Written(unittest.TestCase):
         seen = []
 
         def reply(request):
-            seen.append(json.loads(request.content) | {"session": request.headers["x-opencode-session"]})
+            seen.append(json.loads(request.content))
             return httpx.Response(200, text='data: {"choices": [{"delta": {"role": "assistant"}}]}\n\ndata: {"choices": [{"delta": {"content": "Ye"}}]}\n\n'
                                             'data: {"choices": [{"delta": {"content": "s."}}]}\n\ndata: {"choices": [], "usage": {}}\n\ndata: [DONE]\n\n')
         called = answer.Model("http://m/v1/", "small", effort="high", http=httpx.AsyncClient(transport=httpx.MockTransport(reply)))
         self.assertEqual(ask("What?", called), "Yes.")
         self.assertEqual((seen[0]["model"], seen[0]["reasoning_effort"], seen[0]["messages"][0]["content"]), ("small", "high", answer.RULES))
-        ask("And then?", called, before=[{"role": "user", "content": "What?"}, *({"role": "assistant", "content": f"Yes {at}."} for at in range(30))])
-        ask("Another?", called)
-        self.assertEqual(seen[0]["session"], seen[1]["session"])  # One number for a conversation, and another for the next.
-        self.assertNotEqual(seen[0]["session"], seen[2]["session"])
         self.assertEqual({name: answer.Model("http://m", "x", "k").http.headers[name] for name in ("user-agent", "authorization")},
                          {"user-agent": "aeion-core", "authorization": "Bearer k"})
 
@@ -882,9 +879,27 @@ class Chat(unittest.TestCase):
         with self.world.http() as http, self.assertLogs("aeion-core", "WARNING"):
             self.assertEqual(self.ask(http, ("user", "What does a refund keep?")).json()["choices"][0]["message"]["content"], "The search is away. Try again in a minute.")
 
+    def test_each_conversation_has_its_own_number(self):
+        """The model gets a number made from the ID the chat gives the conversation, and never that ID."""
+        seen = []
+
+        def reply(request):
+            seen.append((request.headers["x-opencode-session"], f"{request.headers.raw}{request.content}"))
+            return httpx.Response(200, text='data: {"choices": [{"delta": {"content": "Yes."}}]}\n\n')
+        self.world.model = answer.Model("http://m", "x", http=httpx.AsyncClient(transport=httpx.MockTransport(reply)))
+        first, more = ("user", "Bonjour"), [("assistant", "Yes."), ("user", "And then?")]
+        one, two = "temporary:s0cket:0b5e", "7c1d-saved"
+        with self.world.http() as http:
+            for chat, *messages in ((one, first), (one, first, *more), (one, first, *more * 15), (two, first), (two, first, *more), (None, first), (None, first), ("", first), ("", first)):
+                self.assertEqual(self.ask(http, *messages, headers=self.HEADERS | ({} if chat is None else {"x-aeion-chat": chat}), stream=len(messages) > 1).status_code, 200)
+        numbers = [number for number, _ in seen]
+        self.assertEqual((len(numbers), len(set(numbers[:3])), len(set(numbers[3:5])), len(set(numbers))), (9, 1, 1, 6))
+        self.assertTrue(all(str(uuid.UUID(number)) == number for number in numbers))
+        self.assertFalse([sent for _, sent in seen if "s0cket" in sent or two in sent])
+
     def test_a_place_comes_back_when_the_reader_leaves(self):
         """Four readers whose model says nothing. They leave: the four places are free at once."""
-        async def silent(prompt, opening):
+        async def silent(prompt, chat):
             await asyncio.sleep(3600)
             yield ""
         self.world.model = silent

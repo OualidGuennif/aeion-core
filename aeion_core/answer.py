@@ -1,7 +1,7 @@
 """From a question to an answer. An exact question never meets a model; every other one is answered from what was found."""
 import json
 import re
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
 from starlette.concurrency import run_in_threadpool
@@ -15,7 +15,7 @@ SHORT = 300
 EXACT = re.compile(rf"({ID.pattern}(?:[ ,]{{1,3}}{ID.pattern})*) ?[?.!]?")
 DRAW = re.compile(rf"/?DIAGRAM((?: (?:MAP|STATES|DATA|{ID.pattern}))*) ?[?.!]?")
 LIST = re.compile(r"/?(?:PROGRAMS|PROGRAMMES|SPECS) ?[?.!]?")
-PASSAGES, CLOSEST, RECENT, HISTORY, LONGEST = 8, 5, 20, 6, 2000
+PASSAGES, CLOSEST, HISTORY, LONGEST = 8, 5, 6, 2000
 # An address: with its scheme, without it (//host), or as www. A browser takes a backslash for a slash.
 ADDRESS = re.compile(r"(?:\b(?:https?|ftp|wss?)\s*:|(?<![\\/])[\\/]{2,}+(?=[\w-]+\.\w|\d{7}|0x|\[)|\bwww\.)(?:\([^\s()]*\)|[^\s()<>\"'`\]|])*", re.I)
 IMAGE = re.compile(r"!\[([^\[\]]*)\]\s*(?:\([^()]*\)|\[[^\[\]]*\])?")
@@ -57,15 +57,15 @@ class Model:
     def __bool__(self):
         return bool(self.url and self.name)
 
-    async def __call__(self, prompt, opening):
-        """The pieces of its answer, as they come. `opening` is the first message: it gives the conversation its number, which
-        OpenCode Go requires and others ignore."""
+    async def __call__(self, prompt, chat=""):
+        """The pieces of its answer, as they come. OpenCode Go requires a number for the conversation, and others ignore it. It is made
+        from `chat`, the ID the chat gives it, which stays here: it can hold a browser session. Without one, each question has its own."""
         body = {"model": self.name, "stream": True, "messages": [{"role": "system", "content": RULES}, {"role": "user", "content": prompt}]}
         if self.effort:
             body["reasoning_effort"] = self.effort
         said = False
         try:
-            number = {"x-opencode-session": str(uuid5(NAMESPACE_URL, opening))}
+            number = {"x-opencode-session": str(uuid5(NAMESPACE_URL, chat) if chat else uuid4())}
             async with self.http.stream("POST", f"{self.url}/chat/completions", json=body, headers=number) as answer:
                 answer.raise_for_status()
                 async for line in answer.aiter_lines():
@@ -256,10 +256,9 @@ def closest(found):
     return "\n".join(lines) if found else "The pages do not say it, or not in these words."
 
 
-async def answer(messages, index, specs, model, number=lambda *_: None):
+async def answer(messages, index, specs, model, number=lambda *_: None, chat=""):
     """The answer to the last question, as pairs: ("status", what happens now) and ("text", the next piece). A piece is never
     taken back."""
-    opening, messages = messages[0]["content"], messages[-RECENT:]
     question = messages[-1]["content"]
     if said := await run_in_threadpool(direct, question, specs):
         release = Release(addresses(said), number=number)
@@ -298,7 +297,7 @@ async def answer(messages, index, specs, model, number=lambda *_: None):
               "passages": [{"number": at, "from": one.place, "title": one.title, "heading": one.heading, "text": one.text} for at, one in enumerate(found, 1)]}
     release, end, spoke = Release(addresses(given), found, number), "", False
     try:
-        async for piece in model(json.dumps(given, ensure_ascii=False), opening):
+        async for piece in model(json.dumps(given, ensure_ascii=False), chat):
             spoke = True
             if text := release.add(piece):
                 yield "text", text
