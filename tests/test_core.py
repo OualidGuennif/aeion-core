@@ -117,7 +117,7 @@ def html(text, link=lambda href, image=False: href, number=lambda *_: None):
 
 def model(*pieces):
     """A model that writes these pieces, and keeps what it was asked in `asked`."""
-    async def write(prompt):
+    async def write(prompt, opening):
         write.asked = json.loads(prompt)
         for piece in pieces:
             yield piece
@@ -804,12 +804,18 @@ class Written(unittest.TestCase):
         seen = []
 
         def reply(request):
-            seen.append(json.loads(request.content))
+            seen.append(json.loads(request.content) | {"session": request.headers["x-opencode-session"]})
             return httpx.Response(200, text='data: {"choices": [{"delta": {"role": "assistant"}}]}\n\ndata: {"choices": [{"delta": {"content": "Ye"}}]}\n\n'
                                             'data: {"choices": [{"delta": {"content": "s."}}]}\n\ndata: {"choices": [], "usage": {}}\n\ndata: [DONE]\n\n')
         called = answer.Model("http://m/v1/", "small", effort="high", http=httpx.AsyncClient(transport=httpx.MockTransport(reply)))
         self.assertEqual(ask("What?", called), "Yes.")
         self.assertEqual((seen[0]["model"], seen[0]["reasoning_effort"], seen[0]["messages"][0]["content"]), ("small", "high", answer.RULES))
+        ask("And then?", called, before=[{"role": "user", "content": "What?"}, *({"role": "assistant", "content": f"Yes {at}."} for at in range(30))])
+        ask("Another?", called)
+        self.assertEqual(seen[0]["session"], seen[1]["session"])  # One number for a conversation, and another for the next.
+        self.assertNotEqual(seen[0]["session"], seen[2]["session"])
+        self.assertEqual({name: answer.Model("http://m", "x", "k").http.headers[name] for name in ("user-agent", "authorization")},
+                         {"user-agent": "aeion-core", "authorization": "Bearer k"})
 
     def test_a_model_that_fails_is_named_and_the_passages_are_shown(self):
         for reply, words in ((httpx.Response(401), "did not answer (its address answered 401)"), (httpx.Response(200, text="no"), "did not answer (an empty answer)"),
@@ -878,7 +884,7 @@ class Chat(unittest.TestCase):
 
     def test_a_place_comes_back_when_the_reader_leaves(self):
         """Four readers whose model says nothing. They leave: the four places are free at once."""
-        async def silent(prompt):
+        async def silent(prompt, opening):
             await asyncio.sleep(3600)
             yield ""
         self.world.model = silent

@@ -146,7 +146,7 @@ def create(library, index, model, signin, follower, key, mermaid=""):
     @app.post("/openai/v1/chat/completions")
     async def chat(request: Request, asked: Chat):
         ours(request)
-        messages = [{"role": one.role, "content": one.text} for one in asked.messages if one.role in ("user", "assistant")][-20:]
+        messages = [{"role": one.role, "content": one.text} for one in asked.messages if one.role in ("user", "assistant")]
         if not messages or messages[-1]["role"] != "user" or not messages[-1]["content"].strip():
             raise HTTPException(422, "The last message is the question.")
         base = {"id": f"chatcmpl-{uuid.uuid4().hex}", "created": int(time.time()), "model": MODEL}
