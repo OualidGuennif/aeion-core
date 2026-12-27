@@ -34,14 +34,35 @@ QUESTIONS = {
     "Comment transformer les règles d'un dépôt en spécification ?": ["operations/write-an-axiomspec"],
 }
 
-with urlopen(f"{ADDRESS}/library/list", timeout=30) as answer:
-    here = [one["page"].partition("/library/page/")[2] for one in json.load(answer)["pages"]]
-sys.exit("There is no projects/demo: ./aeion new demo") if "demo/knowledge/index.md" not in here else None
+PROMISE = 300  # Seconds. A new project is read within ten, then written page by page: a slow machine takes minutes.
+
+
+def ask(path):
+    with urlopen(f"{ADDRESS}/library/{path}", timeout=30) as answer:
+        return json.load(answer)
+
+
+def search(question):
+    return list(dict.fromkeys(one["page"].partition("/library/page/")[2] for one in ask(f"search?limit=20&q={quote(question)}")["results"] if one["page"]))
+
+
+def missing():
+    """The pages of the demo that the search does not hold yet: each one there is found by its own description."""
+    pages = {one["page"].partition("/library/page/")[2]: one["description"] for one in ask("list")["pages"] if one["description"]}
+    demo = {page: said for page, said in pages.items() if page.startswith("demo/")}
+    return [page for page, said in demo.items() if page not in search(said)] if "demo/knowledge/index.md" in demo else ["demo/knowledge/index.md"]
+
+
+begin = time.monotonic()
+while left := missing():
+    if time.monotonic() - begin > PROMISE:
+        sys.exit(f"The search does not hold {len(left)} pages of projects/demo, such as {left[0]}. Was it made? ./aeion new demo")
+    time.sleep(2)
+print(f"projects/demo is in the search, after {time.monotonic() - begin:.0f} s")
 ranks, times = [], []
 for question, pages in QUESTIONS.items():
     begin = time.monotonic()
-    with urlopen(f"{ADDRESS}/library/search?limit=20&q={quote(question)}", timeout=30) as answer:
-        found = list(dict.fromkeys(one["page"].partition("/library/page/")[2] for one in json.load(answer)["results"] if one["page"]))
+    found = search(question)
     times.append(time.monotonic() - begin)
     ranks.append(next((place for place, page in enumerate(found[:8], 1) if page in [f"demo/knowledge/{name}.md" for name in pages]), 0))
     print(f"{ranks[-1] or '-':>2}  {question}")
