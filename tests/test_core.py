@@ -607,15 +607,42 @@ class Searching(unittest.TestCase):
         lines = [f"- line {at} {'word ' * 30}" for at in range(300)]
         self.world.write("knowledge/long.md", "# Long\n\n" + "\n".join(lines))
         self.world.turn()
-        parts = sorted((row["properties"] for row in self.world.weaviate.rows.values() if row["properties"]["source"] == "shop/knowledge/long.md"), key=lambda one: one["part"])
-        middle = parts[len(parts) // 2]
-        one = search.Passage(middle["source"], middle["link"], middle["title"], middle["heading"], middle["body"], middle["part"])
+        every = self.kept("shop/knowledge/long.md")
+        one = every[len(every) // 2]
         whole, = self.world.index.whole([one])
         self.assertTrue(whole.text.startswith("[…]\n") and whole.text.endswith("\n[…]") and one.text in whole.text)
         self.assertTrue(search.SECTION_CHARS / 2 < len(whole.text) <= search.SECTION_CHARS + 30, len(whole.text))
-        every = [search.Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"]) for row in parts]
         together = self.world.index.whole(every)
         self.assertEqual(sum(one.text.count(f"- line {at} ") for one in together for at in range(300)), 300)  # Each line once.
+
+    def test_a_section_of_small_passages_says_where_it_goes_on(self):
+        rows = [f"| {at} | {'w' * 604} |" for at in range(40)]  # Two do not fit in one passage.
+        self.world.write("knowledge/rows.md", "# Rows\n\n" + "\n".join(["| N | W |", "| --- | --- |", *rows]))
+        self.world.turn()
+        first = next(one for one in self.kept("shop/knowledge/rows.md") if "| 0 |" in one.text)
+        whole, = self.world.index.whole([first])
+        self.assertTrue(whole.text.endswith("\n[…]") and not whole.text.startswith("[…]"))
+
+    def test_a_long_row_stays_one_row(self):
+        row = f"| Key | {'some words ' * 260}end |"
+        self.world.write("knowledge/row.md", f"# Row\n\n| A | B |\n| --- | --- |\n{row}\n| Last | row |")
+        self.world.turn()
+        found = next(one for one in self.kept("shop/knowledge/row.md") if "| Key |" in one.text)
+        whole, = self.world.index.whole([found])
+        self.assertEqual(whole.text.splitlines()[-2:], [row, "| Last | row |"])
+
+    def test_two_versions_of_a_page_are_never_mixed(self):
+        text = "# Page\n\n" + "\n".join(f"- old {at} {'word ' * 30}" for at in range(20))
+        self.world.write("knowledge/page.md", text)
+        self.world.turn()
+        old = self.kept("shop/knowledge/page.md")[1]
+        self.world.write("knowledge/page.md", text.replace("old", "new"))
+        self.world.turn()
+        self.assertEqual(self.world.index.whole([old]), [old])
+
+    def kept(self, source):
+        rows = sorted((row["properties"] for row in self.world.weaviate.rows.values() if row["properties"]["source"] == source), key=lambda one: one["part"])
+        return [search.Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"], row["stamp"]) for row in rows]
 
     def test_the_passages_stay_when_the_rest_is_away(self):
         found = self.world.index.search("cancelled refund key")

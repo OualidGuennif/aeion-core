@@ -21,7 +21,7 @@ log = logging.getLogger("aeion-core")
 SPECS, WRITTEN = "spec:", "written:"  # A source is the path of a page of Git, or begins with one of these.
 PASSAGE_CHARS = 1200  # About one idea.
 SECTION_CHARS, ROOM = 8000, 24000  # What `whole` gives of one section, and adds in all.
-AROUND = 12  # Passages on each side: more than SECTION_CHARS holds.
+AROUND = 2 * SECTION_CHARS // PASSAGE_CHARS + 3  # Passages on each side. Two that follow each other hold more than PASSAGE_CHARS, so this is past the end.
 TOKENS, BATCH = 512, 8  # More at once is no faster on a processor, and takes much more memory.
 # Measured by tests/questions.py: 0 is words alone, 1 is meaning alone.
 ALPHA = 0.85
@@ -42,6 +42,7 @@ class Passage:
     heading: str
     text: str
     part: int = 0  # Its rank in the page.
+    stamp: str = ""  # The version of the page.
 
     @property
     def place(self):
@@ -261,14 +262,14 @@ class Index:
         for text, vector in zip(asked, self.meaning([text[:2000] for text in asked])):
             numbers = json.dumps([round(float(value), 6) for value in vector])
             parts.append(f'q{len(parts)}:{self.name}(limit:{POOL},hybrid:{{query:{json.dumps(text[:LINE])},vector:{numbers},alpha:{ALPHA},'
-                         f'fusionType:relativeScoreFusion,properties:["title^2","heading","body"]}}){{source link title heading body part}}')
+                         f'fusionType:relativeScoreFusion,properties:["title^2","heading","body"]}}){{source link title heading body part stamp}}')
         try:
             said = self.call("POST", "graphql", json={"query": f"{{Get{{{' '.join(parts)}}}}}"})["data"]["Get"]
             lists = [said[f"q{at}"] or [] for at in range(len(parts))]
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             log.warning("search: %s: %s", type(error).__name__, str(error).partition("\n")[0][:200])
             raise SearchFailed("The search is away. Try again in a minute.") from error
-        rows = [Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"]) for turn in itertools.zip_longest(*lists) for row in turn if row]
+        rows = [Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"], row["stamp"]) for turn in itertools.zip_longest(*lists) for row in turn if row]
         named, twins, found, taken = question.lower(), {}, [], {}
         for one in rows:
             twins.setdefault((one.heading, one.text), []).append(one)
@@ -288,14 +289,14 @@ class Index:
         if not near:
             return found
         try:
-            rows = self.call("POST", "graphql", json={"query": f"{{Get{{{self.name}(limit:1000,where:{{operator:Or,operands:[{near}]}}){{source link heading body part}}}}}}"})
-            held = {(row["source"], row["link"], row["heading"], row["part"]): row["body"] for row in rows["data"]["Get"][self.name]}
+            rows = self.call("POST", "graphql", json={"query": f"{{Get{{{self.name}(limit:1000,where:{{operator:Or,operands:[{near}]}}){{source stamp link heading body part}}}}}}"})
+            held = {(row["source"], row["stamp"], row["link"], row["heading"], row["part"]): row["body"] for row in rows["data"]["Get"][self.name]}
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             log.warning("search: %s: %s", type(error).__name__, str(error).partition("\n")[0][:200])
             return found
         given, room, complete = set(), ROOM, []
         for one in found:
-            section = (one.source, one.link, one.heading)
+            section = (one.source, one.stamp, one.link, one.heading)  # A page read again in between has another stamp.
             if (*section, one.part) in given:
                 continue
             texts, size = {one.part: one.text}, len(one.text)
@@ -310,6 +311,10 @@ class Index:
                     texts[at], size, room = more, size + len(more), room - len(more)
             given |= {(*section, at) for at in texts}
             first, last = min(texts), max(texts)
-            text = "\n".join([*["[…]"] * ((*section, first - 1) in held), *(texts[at] for at in sorted(texts)), *["[…]"] * ((*section, last + 1) in held)])
+            text = "[…]" if (*section, first - 1) in held else ""
+            for at in sorted(texts):
+                row = text.rpartition("\n")[2].strip()  # A row of a table longer than a passage was cut between two words.
+                text += (" " if row.startswith("|") and not row.endswith("|") else "\n") * bool(text) + texts[at]
+            text += "\n[…]" * ((*section, last + 1) in held)
             complete.append(replace(one, text=text))
         return complete
