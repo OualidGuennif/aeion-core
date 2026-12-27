@@ -125,7 +125,7 @@ def create(library, index, model, signin, follower, key, mermaid=""):
         far = follower.loading()
         return f"The pages are still loading, {far} so far. Ask again in a minute." if far else str(error)
 
-    async def said(messages):
+    async def said(messages, chat):
         """The answer, as pairs of ("status", words) and ("text", piece)."""
         place = object()
         if len(answering) >= PLACES:
@@ -133,7 +133,7 @@ def create(library, index, model, signin, follower, key, mermaid=""):
             return
         answering.add(place)  # Given back when the reader leaves too.
         try:
-            async with aclosing(answer(messages, index, specs, model, number)) as pieces:
+            async with aclosing(answer(messages, index, specs, model, number, chat)) as pieces:
                 async for pair in pieces:
                     yield pair
             if far := follower.loading():
@@ -146,12 +146,13 @@ def create(library, index, model, signin, follower, key, mermaid=""):
     @app.post("/openai/v1/chat/completions")
     async def chat(request: Request, asked: Chat):
         ours(request)
-        messages = [{"role": one.role, "content": one.text} for one in asked.messages if one.role in ("user", "assistant")]
+        messages = [{"role": one.role, "content": one.text} for one in asked.messages if one.role in ("user", "assistant")][-20:]
         if not messages or messages[-1]["role"] != "user" or not messages[-1]["content"].strip():
             raise HTTPException(422, "The last message is the question.")
+        named = request.headers.get("x-aeion-chat", "")  # The conversation, as compose.yaml has the chat name it.
         base = {"id": f"chatcmpl-{uuid.uuid4().hex}", "created": int(time.time()), "model": MODEL}
         if not asked.stream:
-            text = "".join([piece async for kind, piece in said(messages) if kind == "text"])
+            text = "".join([piece async for kind, piece in said(messages, named) if kind == "text"])
             return base | {"object": "chat.completion", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
 
         def line(value):
@@ -165,7 +166,7 @@ def create(library, index, model, signin, follower, key, mermaid=""):
 
         async def lines():
             last = ""
-            async with aclosing(said(messages)) as pairs:
+            async with aclosing(said(messages, named)) as pairs:
                 async for kind, piece in pairs:
                     if kind == "status":
                         last = piece
