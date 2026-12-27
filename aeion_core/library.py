@@ -58,6 +58,7 @@ class Folder:
     inside: list = field(default_factory=list)
 
 
+# @req REQ-009
 def read(path, limit):
     """The bytes of a regular file. A symbolic link anywhere on the way is refused: a project may come from anywhere."""
     if path.resolve() != path:

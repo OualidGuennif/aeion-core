@@ -109,6 +109,7 @@ def inline(children, link, number):
     return out
 
 
+# @req REQ-006
 def render(text, link, number=lambda *_: None, ids=False):
     """The HTML of a page. `link(address, image)` turns an address into the one to use, or None; `number` does it for an ID of a
     specification, given the program named just before it. A heading has the anchor of GitHub, after BookStack's own prefix, or

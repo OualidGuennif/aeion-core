@@ -150,6 +150,7 @@ class Addresses:
         return link
 
 
+# @req REQ-008
 class Shelves:
     def __init__(self, api):
         self.api, self.me, self.seen, self.wanted, self.done, self.total = api, None, {}, [], 0, 0

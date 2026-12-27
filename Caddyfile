@@ -15,6 +15,7 @@
 	header_up X-Aeion-Role {http.request.header.X-Aeion-Role}
 }
 
+# @req REQ-001, REQ-003, REQ-005
 :8700 {
 	@core path /v1/* /library/* /signin /signin/* /signout /health
 	handle @core {

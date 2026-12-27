@@ -1,0 +1,1821 @@
+{
+  "format": "axiomspec/0.3",
+  "profile": "AX-CORE-0.3",
+  "release": {
+    "version": "1.0.0",
+    "previous": null,
+    "compatibility": []
+  },
+  "project": {
+    "id": "PROJECT-011",
+    "name": "Æion Core",
+    "description": "Open WebUI, BookStack and Weaviate behind one address, filled and answered by Core from folders of files. A core rule (risk critical) changes only when the owner merges it with their one-time code (TOTP); agents may change the others. When two rules disagree, the core rule wins.",
+    "owner": "ACTOR-001",
+    "mode": "product",
+    "weight_minor_units": 1
+  },
+  "actors": [
+    {
+      "id": "ACTOR-001",
+      "name": "Owner",
+      "type": "human_role",
+      "binding_status": "asserted"
+    },
+    {
+      "id": "ACTOR-002",
+      "name": "Coding agent",
+      "type": "ai",
+      "binding_status": "asserted"
+    }
+  ],
+  "approval": {
+    "policy": {
+      "low": {
+        "approvers": 0,
+        "methods": []
+      },
+      "medium": {
+        "approvers": 0,
+        "methods": []
+      },
+      "high": {
+        "approvers": 0,
+        "methods": []
+      },
+      "critical": {
+        "approvers": 0,
+        "methods": []
+      }
+    },
+    "keys": []
+  },
+  "imports": [],
+  "exports": [
+    "REQ-001",
+    "REQ-002",
+    "REQ-003",
+    "REQ-004",
+    "REQ-005",
+    "REQ-006",
+    "REQ-007",
+    "REQ-008",
+    "REQ-009",
+    "REQ-010",
+    "REQ-011",
+    "REQ-012",
+    "REQ-013"
+  ],
+  "sources": [
+    {
+      "id": "SRC-001",
+      "type": "document",
+      "locator": "AGENTS.md",
+      "capture_sha256": null,
+      "review_state": "reviewed"
+    }
+  ],
+  "environments": [],
+  "flags": [],
+  "nodes": [
+    {
+      "id": "GOAL-001",
+      "kind": "Goal",
+      "revision": 1,
+      "status": "active",
+      "title": "A team and its agents read their pages and their rules at one address, and nothing leaves it",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "description": "Core shows the files of the projects in BookStack, finds them with Weaviate and answers about them in Open WebUI, behind one door.",
+        "success_measure": "Each rule below has a test that passes before a version is installed."
+      }
+    },
+    {
+      "id": "REQ-001",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Someone who has not signed in reads nothing: they get the sign-in, the health answer and the style of the pages",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "a request comes from somebody who has not signed in",
+        "feature": null,
+        "subject": "Core",
+        "response": "answer with the sign-in, the health and the style files only",
+        "weight_minor": 100,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-002",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Without a sign-in, Core answers its own machine only",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "Core starts with an address that other machines can reach and no sign-in",
+        "feature": null,
+        "subject": "Core",
+        "response": "refuse to start, and say which setting is missing",
+        "weight_minor": 95,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-003",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Only the sign-in says who somebody is: a name written in a request, or another website, opens nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "a request says who sends it",
+        "feature": null,
+        "subject": "Core",
+        "response": "believe its own session or the signed word of the sign-in provider only, and refuse a request another website makes in the name of a reader",
+        "weight_minor": 95,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-004",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "An agent reads the pages and the rules; it does not enter the chat and it writes nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "an agent or a program sends its token",
+        "feature": null,
+        "subject": "Core",
+        "response": "let it read the library and the registry, and open neither the chat, the pages of BookStack nor any writing",
+        "weight_minor": 90,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-005",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Open WebUI, BookStack and Weaviate all stay, behind one address, and none of them answers anywhere else",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "quality",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "ubiquitous",
+        "conditions": [],
+        "trigger": null,
+        "feature": null,
+        "subject": "aeion-core",
+        "response": "serve the chat of Open WebUI, the pages of BookStack and the search of Weaviate at one address, and let no other address reach one of them",
+        "weight_minor": 90,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-006",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Nothing written in a page runs in the reader's browser",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "a page is shown",
+        "feature": null,
+        "subject": "Core",
+        "response": "turn its text into HTML that holds no script, no style, no frame and no address that runs",
+        "weight_minor": 90,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-007",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "An answer carries nothing out of the chat: no picture, and no link to an address the pages do not hold",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "the model writes an answer",
+        "feature": null,
+        "subject": "Core",
+        "response": "take out every picture and every address that the passages given to the model do not hold, at each moment of the answer",
+        "weight_minor": 95,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-008",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Core never changes and never removes what a person wrote in BookStack",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "data",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "the files of a project change or leave",
+        "feature": null,
+        "subject": "Core",
+        "response": "write and remove only the pages that carry its own mark",
+        "weight_minor": 90,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-009",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Core shows only the folders it was given: no link and no address leads out of them",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "ubiquitous",
+        "conditions": [],
+        "trigger": null,
+        "feature": null,
+        "subject": "Core",
+        "response": "read and serve only the documents of its projects and of its programs",
+        "weight_minor": 90,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-010",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "Only the person named administrator administers",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "critical",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "a person signs in",
+        "feature": null,
+        "subject": "Core",
+        "response": "give the role of administrator to the address named in its settings, and the role of reader to everybody else",
+        "weight_minor": 80,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-011",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "A requirement asked by its number comes word for word from its program, and a version nobody accepted is refused out loud",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "functional",
+        "priority": "must",
+        "risk": "high",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "a question names a requirement by its number",
+        "feature": null,
+        "subject": "Core",
+        "response": "answer with the exact text of each accepted program that holds it, without a model, and say when a version is not accepted",
+        "weight_minor": 70,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-012",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "When the model or the search is away, Core says so and shows what it has",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "quality",
+        "priority": "must",
+        "risk": "high",
+        "verification_mode": "executable",
+        "pattern": "event",
+        "conditions": [],
+        "trigger": "the model or the search does not answer",
+        "feature": null,
+        "subject": "Core",
+        "response": "name what is missing, show the passages it found and keep the pages up to date",
+        "weight_minor": 60,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "REQ-013",
+      "kind": "Requirement",
+      "revision": 1,
+      "status": "active",
+      "title": "What starts is what was tested: every image and every package is named by its fingerprint",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "category": "security",
+        "priority": "must",
+        "risk": "high",
+        "verification_mode": "executable",
+        "pattern": "ubiquitous",
+        "conditions": [],
+        "trigger": null,
+        "feature": null,
+        "subject": "aeion-core",
+        "response": "name each image by its digest and each package by its hash, in the files that build and start it",
+        "weight_minor": 70,
+        "flag_id": null
+      }
+    },
+    {
+      "id": "TEST-001",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A stranger gets nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Without a session or a token, every address of the library, of the registry, of the pages and of the chat answers 401, whatever the method; the health and one style file answer 200.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-002",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "An address open to others needs a sign-in",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Each setting that would open Core to others without a complete sign-in is refused at the start; the right ones are accepted.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-003",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A name somebody gives himself is worth nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Every usual header that carries a name or an address is ignored.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-004",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "The signed header opens, and any other does not",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Behind an access proxy, only a header signed by it, for this address and still valid, opens.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-005",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A token signed by another is refused",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "A token of the sign-in signed with another key, or not signed, opens no session.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-006",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "Another site cannot use the session of a browser",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "A request that comes from another website with the reader's session is refused.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-007",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "The token of the agents reads and does not enter",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "With the token, the library and the registry answer; the door of the chat and of BookStack answers 401; a wrong token reads nothing.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-008",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A program the proxy lets in reads and does not enter",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "A program with a pass of the access proxy reads the library; the door of the chat stays closed.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-009",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "The registry answers and writes nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "The registry lists its programs and refuses a release sent to it.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-010",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "The running stack, used as a person, as an agent and as a stranger",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "e2e",
+        "oracle": "On the running stack, a new file shows in BookStack, the chat answers from it and the search finds what a person wrote; no tool answers from another network, and a container that takes their names answers nobody.",
+        "state": "implemented",
+        "runner": "python3",
+        "negative": false,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-011",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "No HTML of a page survives but a few bare tags",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Scripts, handlers, frames and styles, written in any place of a page, come out as text.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-012",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "An address runs nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "An address that is code, data, a file or another site without its name becomes no link.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-013",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "An answer carries nothing out",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "With a page that tells the model to write an address holding the chat, none of the known ways to write it reaches the reader; the addresses the pages hold do.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-014",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "No moment of an answer carries anything out",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "The same holds however the model cuts its words, for all that has already left.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-015",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "What people write is never touched",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "When the files of a book leave, the page and the book of a person stay as they were, on their shelf.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-016",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A list that is not whole removes nothing",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "When BookStack gives an incomplete list, nothing is written and nothing is removed.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-017",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "Links never leave the folder",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "A link to a file or a folder outside is not followed, and no page is made of it.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-018",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A request never becomes a path",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Every known way to write a path that climbs answers 404, and so do hidden files and source files.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-019",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "The address named administrator gets the role",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "The person whose address is named in the settings signs in and gets the role of administrator.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": false,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-020",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "Another person of the team gets the role of reader",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Somebody else of the team signs in and gets the role of reader.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-021",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "An ID gets the text of every program that holds it",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "The exact words come back, from the one program named or from each that holds the number.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": false,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-022",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A release nobody approved is not used, and that is said",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "Without its approval, a release answers nothing, the older one is used, and the answer says why.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-023",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "A model that fails is named, and the passages are shown",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "For each way a model fails, the answer names it and gives the passages with their links.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-024",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "The pages go on without the search",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "integration",
+        "oracle": "With the search away, the pages of BookStack still follow their files.",
+        "state": "implemented",
+        "runner": "unittest",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "TEST-025",
+      "kind": "TestCase",
+      "revision": 1,
+      "status": "active",
+      "title": "Each image has its digest and each package its hash",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "level": "e2e",
+        "oracle": "The live test reads the files that build and start the stack: an image without a digest, a package without a hash or a download without a checksum stops it.",
+        "state": "implemented",
+        "runner": "python3",
+        "negative": true,
+        "witness_scenario_ids": [],
+        "flag_states": []
+      }
+    },
+    {
+      "id": "COMP-001",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Sign-in",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "Says who may enter, and as whom.",
+        "boundary": "aeion_core/signin.py"
+      }
+    },
+    {
+      "id": "COMP-002",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Gateway",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "The only door: asks who may enter, then passes the name on.",
+        "boundary": "Caddyfile"
+      }
+    },
+    {
+      "id": "COMP-003",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Library and programs",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "Reads the files and the specifications, and serves them to agents.",
+        "boundary": "aeion_core/library.py"
+      }
+    },
+    {
+      "id": "COMP-004",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Rendering",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "Turns the Markdown of a page into HTML that runs nothing.",
+        "boundary": "aeion_core/render.py"
+      }
+    },
+    {
+      "id": "COMP-005",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Answers",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "Turns a question into an answer, and cleans what the model writes.",
+        "boundary": "aeion_core/answer.py"
+      }
+    },
+    {
+      "id": "COMP-006",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Shelves",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "Keeps BookStack equal to the files.",
+        "boundary": "aeion_core/bookstack.py"
+      }
+    },
+    {
+      "id": "COMP-007",
+      "kind": "Component",
+      "revision": 1,
+      "status": "active",
+      "title": "Stack",
+      "owner": "ACTOR-001",
+      "created_by": "ACTOR-002",
+      "source_ids": [
+        "SRC-001"
+      ],
+      "data": {
+        "responsibility": "Names every tool, its version and its networks.",
+        "boundary": "compose.yaml"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "EDGE-001",
+      "from": "REQ-001",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-002",
+      "from": "COMP-001",
+      "relation": "implements",
+      "to": "REQ-001",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-003",
+      "from": "COMP-002",
+      "relation": "implements",
+      "to": "REQ-001",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-004",
+      "from": "TEST-001",
+      "relation": "verifies",
+      "to": "REQ-001",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-005",
+      "from": "REQ-002",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-006",
+      "from": "COMP-001",
+      "relation": "implements",
+      "to": "REQ-002",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-007",
+      "from": "TEST-002",
+      "relation": "verifies",
+      "to": "REQ-002",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-008",
+      "from": "REQ-003",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-009",
+      "from": "COMP-001",
+      "relation": "implements",
+      "to": "REQ-003",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-010",
+      "from": "COMP-002",
+      "relation": "implements",
+      "to": "REQ-003",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-011",
+      "from": "TEST-003",
+      "relation": "verifies",
+      "to": "REQ-003",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-012",
+      "from": "TEST-004",
+      "relation": "verifies",
+      "to": "REQ-003",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-013",
+      "from": "TEST-005",
+      "relation": "verifies",
+      "to": "REQ-003",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-014",
+      "from": "TEST-006",
+      "relation": "verifies",
+      "to": "REQ-003",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-015",
+      "from": "REQ-004",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-016",
+      "from": "COMP-001",
+      "relation": "implements",
+      "to": "REQ-004",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-017",
+      "from": "COMP-003",
+      "relation": "implements",
+      "to": "REQ-004",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-018",
+      "from": "TEST-007",
+      "relation": "verifies",
+      "to": "REQ-004",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-019",
+      "from": "TEST-008",
+      "relation": "verifies",
+      "to": "REQ-004",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-020",
+      "from": "TEST-009",
+      "relation": "verifies",
+      "to": "REQ-004",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-021",
+      "from": "REQ-005",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-022",
+      "from": "COMP-002",
+      "relation": "implements",
+      "to": "REQ-005",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-023",
+      "from": "COMP-007",
+      "relation": "implements",
+      "to": "REQ-005",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-024",
+      "from": "TEST-010",
+      "relation": "verifies",
+      "to": "REQ-005",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-025",
+      "from": "REQ-006",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-026",
+      "from": "COMP-004",
+      "relation": "implements",
+      "to": "REQ-006",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-027",
+      "from": "TEST-011",
+      "relation": "verifies",
+      "to": "REQ-006",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-028",
+      "from": "TEST-012",
+      "relation": "verifies",
+      "to": "REQ-006",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-029",
+      "from": "REQ-007",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-030",
+      "from": "COMP-005",
+      "relation": "implements",
+      "to": "REQ-007",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-031",
+      "from": "TEST-013",
+      "relation": "verifies",
+      "to": "REQ-007",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-032",
+      "from": "TEST-014",
+      "relation": "verifies",
+      "to": "REQ-007",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-033",
+      "from": "REQ-008",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-034",
+      "from": "COMP-006",
+      "relation": "implements",
+      "to": "REQ-008",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-035",
+      "from": "TEST-015",
+      "relation": "verifies",
+      "to": "REQ-008",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-036",
+      "from": "TEST-016",
+      "relation": "verifies",
+      "to": "REQ-008",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-037",
+      "from": "REQ-009",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-038",
+      "from": "COMP-003",
+      "relation": "implements",
+      "to": "REQ-009",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-039",
+      "from": "TEST-017",
+      "relation": "verifies",
+      "to": "REQ-009",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-040",
+      "from": "TEST-018",
+      "relation": "verifies",
+      "to": "REQ-009",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-041",
+      "from": "REQ-010",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-042",
+      "from": "COMP-001",
+      "relation": "implements",
+      "to": "REQ-010",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-043",
+      "from": "TEST-019",
+      "relation": "verifies",
+      "to": "REQ-010",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-044",
+      "from": "TEST-020",
+      "relation": "verifies",
+      "to": "REQ-010",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-045",
+      "from": "REQ-011",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-046",
+      "from": "COMP-003",
+      "relation": "implements",
+      "to": "REQ-011",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-047",
+      "from": "COMP-005",
+      "relation": "implements",
+      "to": "REQ-011",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-048",
+      "from": "TEST-021",
+      "relation": "verifies",
+      "to": "REQ-011",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-049",
+      "from": "TEST-022",
+      "relation": "verifies",
+      "to": "REQ-011",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-050",
+      "from": "REQ-012",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-051",
+      "from": "COMP-005",
+      "relation": "implements",
+      "to": "REQ-012",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-052",
+      "from": "COMP-006",
+      "relation": "implements",
+      "to": "REQ-012",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-053",
+      "from": "TEST-023",
+      "relation": "verifies",
+      "to": "REQ-012",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-054",
+      "from": "TEST-024",
+      "relation": "verifies",
+      "to": "REQ-012",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    },
+    {
+      "id": "EDGE-055",
+      "from": "REQ-013",
+      "relation": "satisfies",
+      "to": "GOAL-001",
+      "origin": "declared",
+      "rationale": "The rule is one part of the goal."
+    },
+    {
+      "id": "EDGE-056",
+      "from": "COMP-007",
+      "relation": "implements",
+      "to": "REQ-013",
+      "origin": "declared",
+      "rationale": "These files hold the rule."
+    },
+    {
+      "id": "EDGE-057",
+      "from": "TEST-025",
+      "relation": "verifies",
+      "to": "REQ-013",
+      "origin": "declared",
+      "rationale": "The observation shows whether the rule holds."
+    }
+  ],
+  "bindings": [
+    {
+      "id": "BIND-001",
+      "kind": "test",
+      "node_id": "TEST-001",
+      "path": "tests/test_signin.py",
+      "symbol": "test_a_stranger_gets_nothing",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-002",
+      "kind": "test",
+      "node_id": "TEST-002",
+      "path": "tests/test_signin.py",
+      "symbol": "test_an_address_open_to_others_needs_a_sign_in",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-003",
+      "kind": "test",
+      "node_id": "TEST-003",
+      "path": "tests/test_signin.py",
+      "symbol": "test_a_name_somebody_gives_himself_is_worth_nothing",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-004",
+      "kind": "test",
+      "node_id": "TEST-004",
+      "path": "tests/test_signin.py",
+      "symbol": "test_the_signed_header_opens_and_any_other_does_not",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-005",
+      "kind": "test",
+      "node_id": "TEST-005",
+      "path": "tests/test_signin.py",
+      "symbol": "test_a_token_signed_by_another",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-006",
+      "kind": "test",
+      "node_id": "TEST-006",
+      "path": "tests/test_signin.py",
+      "symbol": "test_another_site_cannot_use_the_session_of_a_browser",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-007",
+      "kind": "test",
+      "node_id": "TEST-007",
+      "path": "tests/test_signin.py",
+      "symbol": "test_the_token_of_the_agents_reads_and_does_not_enter",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-008",
+      "kind": "test",
+      "node_id": "TEST-008",
+      "path": "tests/test_signin.py",
+      "symbol": "test_a_program_the_proxy_lets_in_reads_and_does_not_enter",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-009",
+      "kind": "test",
+      "node_id": "TEST-009",
+      "path": "tests/test_core.py",
+      "symbol": "test_the_registry_answers_and_writes_nothing",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-010",
+      "kind": "test",
+      "node_id": "TEST-010",
+      "path": "tests/live.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-011",
+      "kind": "test",
+      "node_id": "TEST-011",
+      "path": "tests/test_core.py",
+      "symbol": "test_no_html_of_a_page_survives_but_a_few_bare_tags",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-012",
+      "kind": "test",
+      "node_id": "TEST-012",
+      "path": "tests/test_core.py",
+      "symbol": "test_an_address_runs_nothing",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-013",
+      "kind": "test",
+      "node_id": "TEST-013",
+      "path": "tests/test_core.py",
+      "symbol": "test_an_answer_carries_nothing_out",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-014",
+      "kind": "test",
+      "node_id": "TEST-014",
+      "path": "tests/test_core.py",
+      "symbol": "test_no_moment_of_an_answer_carries_anything_out",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-015",
+      "kind": "test",
+      "node_id": "TEST-015",
+      "path": "tests/test_core.py",
+      "symbol": "test_what_people_write_is_never_touched",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-016",
+      "kind": "test",
+      "node_id": "TEST-016",
+      "path": "tests/test_core.py",
+      "symbol": "test_a_list_that_is_not_whole_removes_nothing",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-017",
+      "kind": "test",
+      "node_id": "TEST-017",
+      "path": "tests/test_core.py",
+      "symbol": "test_links_never_leave_the_folder",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-018",
+      "kind": "test",
+      "node_id": "TEST-018",
+      "path": "tests/test_core.py",
+      "symbol": "test_a_request_never_becomes_a_path",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-019",
+      "kind": "test",
+      "node_id": "TEST-019",
+      "path": "tests/test_signin.py",
+      "symbol": "test_a_person_signs_in_once_and_comes_back_to_the_page",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-020",
+      "kind": "test",
+      "node_id": "TEST-020",
+      "path": "tests/test_signin.py",
+      "symbol": "test_only_the_administrator_administers",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-021",
+      "kind": "test",
+      "node_id": "TEST-021",
+      "path": "tests/test_core.py",
+      "symbol": "test_an_id_gets_the_text_of_every_program_that_holds_it",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-022",
+      "kind": "test",
+      "node_id": "TEST-022",
+      "path": "tests/test_core.py",
+      "symbol": "test_a_release_nobody_approved_is_not_used_and_that_is_said",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-023",
+      "kind": "test",
+      "node_id": "TEST-023",
+      "path": "tests/test_core.py",
+      "symbol": "test_a_model_that_fails_is_named_and_the_passages_are_shown",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-024",
+      "kind": "test",
+      "node_id": "TEST-024",
+      "path": "tests/test_core.py",
+      "symbol": "test_the_pages_go_on_without_the_search",
+      "language": "python",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-025",
+      "kind": "test",
+      "node_id": "TEST-025",
+      "path": "tests/live.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-026",
+      "kind": "code",
+      "node_id": "COMP-001",
+      "path": "aeion_core/signin.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-027",
+      "kind": "code",
+      "node_id": "COMP-002",
+      "path": "Caddyfile",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-028",
+      "kind": "code",
+      "node_id": "COMP-003",
+      "path": "aeion_core/library.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-029",
+      "kind": "code",
+      "node_id": "COMP-004",
+      "path": "aeion_core/render.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-030",
+      "kind": "code",
+      "node_id": "COMP-005",
+      "path": "aeion_core/answer.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-031",
+      "kind": "code",
+      "node_id": "COMP-006",
+      "path": "aeion_core/bookstack.py",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    },
+    {
+      "id": "BIND-032",
+      "kind": "code",
+      "node_id": "COMP-007",
+      "path": "compose.yaml",
+      "symbol": null,
+      "language": "generic",
+      "expected_resolution": "must_resolve"
+    }
+  ],
+  "context_assets": []
+}
