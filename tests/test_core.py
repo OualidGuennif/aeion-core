@@ -129,7 +129,7 @@ def pieces(question, writer=answer.Model(), specs=SPECS, found=FOUND, before=(),
     """The answer as it leaves, piece after piece."""
     async def collect():
         messages = [*before, {"role": "user", "content": question}]
-        return [text async for kind, text in answer.answer(messages, mock.Mock(search=lambda *_: found), specs, writer, number) if kind == "text"]
+        return [text async for kind, text in answer.answer(messages, mock.Mock(search=lambda *_: found, whole=lambda found: found), specs, writer, number) if kind == "text"]
     return asyncio.run(collect())
 
 
@@ -591,9 +591,42 @@ class Searching(unittest.TestCase):
         self.assertIn("Livraison à l'étranger", [one.title for one in after[:2]])
         self.assertEqual(self.world.index.search("cancelled refund key", "Quand partent les colis ?")[0].title, self.world.index.search("cancelled refund key")[0].title)
 
+    def test_a_table_cut_in_passages_is_given_whole(self):
+        rows = [f"| Pelican {at} | {'fish ' * 40}{at} |" for at in range(24)]
+        self.world.write("knowledge/birds.md", "\n".join(["# Birds", "", "Before.", "", "## Meals", "", "| Bird | Meal |", "| --- | --- |", *rows, "", "## Nests", "", "Of straw."]))
+        self.world.turn()
+        found = self.world.index.search("what does the pelican eat, which meal of fish")
+        meals = [one for one in found if one.heading == "Meals"]
+        self.assertEqual((len(meals), any(all(row in one.text for row in rows) for one in meals)), (2, False))
+        whole = self.world.index.whole(found)
+        meal, = [one for one in whole if one.heading == "Meals"]  # The two passages are one.
+        self.assertEqual(meal.text.splitlines(), ["| Bird | Meal |", "| --- | --- |", *rows])
+        self.assertEqual([(one.link, one.heading) for one in whole], list(dict.fromkeys((one.link, one.heading) for one in found)))
+
+    def test_a_section_without_end_is_given_around_the_passage_and_says_so(self):
+        lines = [f"- line {at} {'word ' * 30}" for at in range(300)]
+        self.world.write("knowledge/long.md", "# Long\n\n" + "\n".join(lines))
+        self.world.turn()
+        parts = sorted((row["properties"] for row in self.world.weaviate.rows.values() if row["properties"]["source"] == "shop/knowledge/long.md"), key=lambda one: one["part"])
+        middle = parts[len(parts) // 2]
+        one = search.Passage(middle["source"], middle["link"], middle["title"], middle["heading"], middle["body"], middle["part"])
+        whole, = self.world.index.whole([one])
+        self.assertTrue(whole.text.startswith("[…]\n") and whole.text.endswith("\n[…]") and one.text in whole.text)
+        self.assertTrue(search.SECTION_CHARS / 2 < len(whole.text) <= search.SECTION_CHARS + 30, len(whole.text))
+        every = [search.Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"]) for row in parts]
+        together = self.world.index.whole(every)
+        self.assertEqual(sum(one.text.count(f"- line {at} ") for one in together for at in range(300)), 300)  # Each line once.
+
+    def test_the_passages_stay_when_the_rest_is_away(self):
+        found = self.world.index.search("cancelled refund key")
+        self.world.weaviate.away = True
+        with self.assertLogs("aeion-core", "WARNING"):
+            self.assertEqual(self.world.index.whole(found), found)
+        self.assertEqual(self.world.index.whole([]), [])
+
     def test_no_question_breaks_it(self):
         for question in ('"', "'", "*", "}}{", "\\", "\\\"", "\x00", "é" * 3000, "{}", "😀", "\ud83d", "\u2028", "", "a\nb"):
-            self.world.index.search(question, question)
+            self.world.index.whole(self.world.index.search(question, question))
 
     def test_the_search_that_is_away_says_so(self):
         self.world.weaviate.away = True

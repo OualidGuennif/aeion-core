@@ -1,6 +1,6 @@
 """The pages and the requirements in Weaviate, cut by heading. A small model here turns each passage and each question into
 numbers, and Weaviate finds the ones that mean the same or share their words. The index can be deleted: it is made again."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from html.parser import HTMLParser
 import itertools
@@ -20,6 +20,8 @@ from .render import LINE, plain, slug
 log = logging.getLogger("aeion-core")
 SPECS, WRITTEN = "spec:", "written:"  # A source is the path of a page of Git, or begins with one of these.
 PASSAGE_CHARS = 1200  # About one idea.
+SECTION_CHARS, ROOM = 8000, 24000  # What `whole` gives of one section, and adds in all.
+AROUND = 12  # Passages on each side: more than SECTION_CHARS holds.
 TOKENS, BATCH = 512, 8  # More at once is no faster on a processor, and takes much more memory.
 # Measured by tests/questions.py: 0 is words alone, 1 is meaning alone.
 ALPHA = 0.85
@@ -39,6 +41,7 @@ class Passage:
     title: str
     heading: str
     text: str
+    part: int = 0  # Its rank in the page.
 
     @property
     def place(self):
@@ -258,14 +261,14 @@ class Index:
         for text, vector in zip(asked, self.meaning([text[:2000] for text in asked])):
             numbers = json.dumps([round(float(value), 6) for value in vector])
             parts.append(f'q{len(parts)}:{self.name}(limit:{POOL},hybrid:{{query:{json.dumps(text[:LINE])},vector:{numbers},alpha:{ALPHA},'
-                         f'fusionType:relativeScoreFusion,properties:["title^2","heading","body"]}}){{source link title heading body}}')
+                         f'fusionType:relativeScoreFusion,properties:["title^2","heading","body"]}}){{source link title heading body part}}')
         try:
             said = self.call("POST", "graphql", json={"query": f"{{Get{{{' '.join(parts)}}}}}"})["data"]["Get"]
             lists = [said[f"q{at}"] or [] for at in range(len(parts))]
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
             log.warning("search: %s: %s", type(error).__name__, str(error).partition("\n")[0][:200])
             raise SearchFailed("The search is away. Try again in a minute.") from error
-        rows = [Passage(row["source"], row["link"], row["title"], row["heading"], row["body"]) for turn in itertools.zip_longest(*lists) for row in turn if row]
+        rows = [Passage(row["source"], row["link"], row["title"], row["heading"], row["body"], row["part"]) for turn in itertools.zip_longest(*lists) for row in turn if row]
         named, twins, found, taken = question.lower(), {}, [], {}
         for one in rows:
             twins.setdefault((one.heading, one.text), []).append(one)
@@ -275,3 +278,38 @@ class Index:
                 taken[one.source] = taken.get(one.source, 0) + 1
                 found.append(one)
         return found
+
+    def whole(self, found):
+        """These passages, each with what `cut` separated it from: half a table is a wrong answer. The best are completed first, a
+        passage already given inside another is left out, and […] marks where a section goes on."""
+        near = ",".join(f'{{operator:And,operands:[{{path:["source"],operator:Equal,valueText:{json.dumps(one.source)}}},'
+                        f'{{path:["part"],operator:GreaterThanEqual,valueInt:{one.part - AROUND}}},{{path:["part"],operator:LessThanEqual,valueInt:{one.part + AROUND}}}]}}'
+                        for one in found)
+        if not near:
+            return found
+        try:
+            rows = self.call("POST", "graphql", json={"query": f"{{Get{{{self.name}(limit:1000,where:{{operator:Or,operands:[{near}]}}){{source link heading body part}}}}}}"})
+            held = {(row["source"], row["link"], row["heading"], row["part"]): row["body"] for row in rows["data"]["Get"][self.name]}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            log.warning("search: %s: %s", type(error).__name__, str(error).partition("\n")[0][:200])
+            return found
+        given, room, complete = set(), ROOM, []
+        for one in found:
+            section = (one.source, one.link, one.heading)
+            if (*section, one.part) in given:
+                continue
+            texts, size = {one.part: one.text}, len(one.text)
+            ends = {1: one.part, -1: one.part}
+            while ends:  # One passage after, one before, and so on, as long as there is one and it fits.
+                for way in [*ends]:
+                    at = ends[way] = ends[way] + way
+                    more = held.get((*section, at))
+                    if more is None or (*section, at) in given or size + len(more) > SECTION_CHARS or len(more) > room:
+                        ends.pop(way)
+                        continue
+                    texts[at], size, room = more, size + len(more), room - len(more)
+            given |= {(*section, at) for at in texts}
+            first, last = min(texts), max(texts)
+            text = "\n".join([*["[…]"] * ((*section, first - 1) in held), *(texts[at] for at in sorted(texts)), *["[…]"] * ((*section, last + 1) in held)])
+            complete.append(replace(one, text=text))
+        return complete
