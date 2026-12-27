@@ -1,65 +1,73 @@
 #!/bin/bash
-# ./aeion up                    start everything, or apply a change of .env
+# ./aeion up                    start, or apply a change of .env
 # ./aeion new NAME [PROGRAM]    make projects/NAME from aeion-template, with the specification of PROGRAM
 # ./aeion code NAME [AGENT]     work in projects/NAME: a shell, or claude, codex, pi
-# ./aeion down                  stop; pages, chats and sign-ins stay
+# ./aeion down                  stop; chats and pages stay
 set -euo pipefail
 cd "$(dirname "$0")"
-AEION_UID=$(id -u); [ "$AEION_UID" != 0 ] || AEION_UID=1000
-export AEION_UID
-value() { sed -n "s/^$1=//p" .env | tail -1; }
-project() {
-  [[ "${1:-}" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "The name of a project is made of a-z, 0-9, dot, dash and underscore." >&2; exit 2; }
-}
 
-secrets() {  # Every password is made here, once, and stays in .env.
+value() {  # A setting: from the environment, else from .env, without its quotes.
+  local said=${!1:-}
+  [ -n "$said" ] || said=$(sed -n "s/^$1=//p" .env | tail -1 | sed -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
+  echo "$said"
+}
+settings() {
   [ -f .env ] || cp .env.example .env
   chmod 600 .env
-  # A volume can be there and hold nothing: the tests alone make it.
+  [ -z "$(tail -c1 .env)" ] || echo >> .env
+  chmod -R a+rX Caddyfile bookstack chat specs 2>/dev/null || true  # The containers read them under other accounts.
+  # Core reads your folders as you. Root starts it as an account that may only read what everybody may, or what is its own.
+  CORE_UID=$(value CORE_UID); [ -n "$CORE_UID" ] || CORE_UID=$(id -u); [ "$CORE_UID" != 0 ] || CORE_UID=10001
+  WORK_UID=$(id -u); [ "$WORK_UID" != 0 ] || WORK_UID=1000
+  projects=$(value PROJECTS); projects=${projects:-projects}
+  if [ ! -d "$projects" ]; then
+    mkdir -p "$projects"
+    [ "$(id -u)" != 0 ] || { chmod 755 "$projects"; chown "$WORK_UID" "$projects"; }  # The agents write there.
+  fi
+  FILES=$(find Caddyfile bookstack chat -type f | LC_ALL=C sort | xargs cat | cksum)
+  export CORE_UID WORK_UID FILES
+  # A volume can be there and hold nothing.
   if [ -z "$(value DB_PASSWORD)" ] && docker volume inspect aeion-core_db >/dev/null 2>&1 &&
     [ -n "$(docker compose run --rm --no-deps -T --entrypoint ls db -A /var/lib/mysql 2>/dev/null)" ]; then
-    echo "The pages of an earlier aeion-core are still here, and only its .env opens them. Put that .env back, or" >&2
-    echo "erase those pages, chats and sign-ins for good: docker volume rm aeion-core_{db,bookstack,weaviate,chat,home}" >&2
+    echo "The chats and pages of an earlier start are still here, and only its .env opens them. Put that .env back, or" >&2
+    echo "erase them for good: docker volume rm aeion-core_{db,bookstack,weaviate,chat}" >&2
     exit 1
   fi
-  for name in DB_PASSWORD BOOKSTACK_ADMIN_PASSWORD BOOKSTACK_TOKEN_ID BOOKSTACK_TOKEN_SECRET WEAVIATE_KEY DOCS_KEY HOOK_SECRET CHAT_SECRET; do
+  for name in DB_PASSWORD BOOKSTACK_ADMIN_PASSWORD BOOKSTACK_TOKEN_ID BOOKSTACK_TOKEN_SECRET WEAVIATE_KEY DOCS_KEY CHAT_SECRET CORE_TOKEN; do
     [ -n "$(value $name)" ] || echo "$name=$(openssl rand -hex 24)" >> .env
   done
   [ -n "$(value BOOKSTACK_APP_KEY)" ] || echo "BOOKSTACK_APP_KEY=base64:$(openssl rand -base64 32)" >> .env
 }
+project() {
+  [[ "${1:-}" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "The name of a project is made of a-z, 0-9, dot, dash and underscore." >&2; exit 2; }
+}
 
 case "${1:-}" in
   up)
-    secrets
-    echo "The first start downloads about 4 GB, then takes a minute or two."
-    docker compose up -d --build --wait
-    group=$(value OIDC_ADMIN_GROUP)
-    AEION_DOCS_SETUP=$(printf '{"admin_password":"%s","token_id":"%s","token_secret":"%s","hook":"http://docs:8790/hooks/bookstack/%s","admin_group":"%s"}' \
-      "$(value BOOKSTACK_ADMIN_PASSWORD)" "$(value BOOKSTACK_TOKEN_ID)" "$(value BOOKSTACK_TOKEN_SECRET)" "$(value HOOK_SECRET)" "${group:-admins}")
-    export AEION_DOCS_SETUP
-    docker compose exec -T -e AEION_DOCS_SETUP bookstack php < docs/bookstack-setup.php
-    docs=$(value DOCS_URL) chat=$(value CHAT_URL)
+    settings
+    docker image inspect aeion-core >/dev/null 2>&1 || echo "The first start downloads about 1 GB. Your pages then load for a few minutes."
+    docker compose up -d --build --wait --wait-timeout 300 --remove-orphans ||
+      { echo >&2; docker compose logs --no-log-prefix --tail 20 core | uniq | tail -n 8 >&2; exit 1; }
+    url=$(value CORE_URL) port=$(value PORT)
     echo
-    echo "Write:           ${docs:-http://127.0.0.1:6875}"
-    [ -n "$(value OIDC_ISSUER)" ] || echo "                 admin@admin.com, with BOOKSTACK_ADMIN_PASSWORD of .env"
-    echo "Ask:             ${chat:-http://127.0.0.1:6876}"
-    echo "Specifications:  http://127.0.0.1:8787/docs"
-    echo "Build:           ./aeion new my-project PROJECT-001" ;;
+    echo "${url:-http://127.0.0.1:${port:-8700}}" ;;
   new)
     project "${2:-}"
-    [ ! -e "projects/$2" ] || { echo "projects/$2 exists." >&2; exit 2; }
-    mkdir -p projects
+    settings
+    [ ! -e "$projects/$2" ] || { echo "$projects/$2 exists." >&2; exit 2; }
     docker compose run --build --rm workspace bash -euc '
       from=${TEMPLATE%%#*} at=${TEMPLATE##*#}
       mkdir "$1" && cd "$1" && git init -q -b main
       git fetch -q --depth 1 "$from" "${at%%:*}" && git checkout -q FETCH_HEAD -- .
       tools/release/release --new-project
       [ -z "${2:-}" ] || tools/framework/spec pull "$2"
-      git add -A && git -c user.name=aeion -c user.email=aeion@localhost commit -q -m "Start from aeion-template"' new "$2" "${3:-}"
-    echo "projects/$2 is ready. Work in it: ./aeion code $2 claude" ;;
+      git add -A && git -c user.name=aeion -c user.email=aeion@localhost commit -q -m "Start from aeion-template"' new "$2" "${3:-}" ||
+      { echo "$projects/$2 is not finished. Remove it, then ask again." >&2; exit 1; }
+    echo "$projects/$2 is ready. Work in it: ./aeion code $2 claude" ;;
   code)
     project "${2:-}"
-    [ -d "projects/$2" ] || { echo "There is no projects/$2. Make it: ./aeion new $2" >&2; exit 2; }
+    settings
+    [ -d "$projects/$2" ] || { echo "There is no $projects/$2. Make it: ./aeion new $2" >&2; exit 2; }
     dir=/workspaces/$2; shift 2
     if [ $# -gt 0 ]; then set -- tools/agents/run "$@"; fi
     exec docker compose run --rm -w "$dir" workspace "$@" ;;

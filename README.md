@@ -1,103 +1,97 @@
 # Æion Core
 
-**Specifications, documentation and projects for your coding agents, in one command.**
+**The pages, the specifications and the answers of your projects, at one address.**
 
 ```bash
 git clone https://github.com/OualidGuennif/aeion-core.git && cd aeion-core
 ./aeion up
 ```
 
-You need Docker and nothing else. The first start downloads about 4 GB; then it all runs in about 1.5 GB of memory.
+Docker 28 or later required. The first start downloads about 1 GB, then everything is at <http://127.0.0.1:8700>, in about 1.3 GB of memory.
 
-| You get | Where | Made with |
-| --- | --- | --- |
-| 📐 **Specifications** a program can check | `specs/`, served on <http://127.0.0.1:8787/docs> | [aeion-framework](https://github.com/OualidGuennif/aeion-framework) |
-| 📖 **Pages** people write | <http://127.0.0.1:6875> | [BookStack](https://www.bookstackapp.com) |
-| 💬 **A chat** that answers from both, with its sources | <http://127.0.0.1:6876> | [Open WebUI](https://openwebui.com), [Weaviate](https://weaviate.io) |
-| 🛠️ **Projects** where the agent follows the specification | `./aeion new my-project PROJECT-001` | [aeion-template](https://github.com/OualidGuennif/aeion-template) |
-
-Each domain term is defined once, each requirement has an ID, and people, pages, code and agents all use the same ones.
+| Open | You get |
+| --- | --- |
+| `/` | [Open WebUI](https://github.com/open-webui/open-webui): ask, and get an answer with links to its sources |
+| `/docs/` | [BookStack](https://www.bookstackapp.com): a shelf for each project, filled from its files, and your specifications |
+| `/library/` | The search and the pages as Markdown, for your agents |
+| `/v1/` | The registry your projects take their specification from |
 
 ```mermaid
 flowchart LR
-  specs[("specs/<br/>one folder per program")] --> registry["Registry"]
-  registry -->|"spec pull"| project["Your project<br/>agent + rules + spec.json"]
-  specs --> docs["docs"]
-  pages["Pages people write"] --> docs
-  docs -->|answers with sources| chat["Chat"]
-
-  classDef source fill:#ede9fe,stroke:#6f42c1,color:#1e1b4b
-  class specs,pages source
+  pages["projects/<br/>Markdown in Git"] --> core["Æion Core"]
+  specs["specs/<br/>one folder per program"] --> core
+  core --> docs["BookStack"]
+  core --> weaviate["Weaviate"]
+  core --> chat["Open WebUI"]
+  core --> agents["Your agents"]
+  core -.->|"optional"| model["Your model"]
 ```
+
+Your files are the source. Core copies them into BookStack and into the search, and a change shows within a minute.
+A page written in BookStack is found by the chat too, and Core never changes it.
 
 ## Use it
 
-**Ask.** Exact questions never meet a model, so they are never approximate:
+**Add your pages.** Put a project in `projects/`, or any folder of Markdown files. A project made with
+[aeion-template](https://github.com/OualidGuennif/aeion-template) shows its `knowledge/` folder.
 
-| You write in the chat | You get |
-| --- | --- |
-| `programs` | The specifications you have, and the releases that wait for an approval |
-| `PROJECT-001 REQ-004` | The requirement, word for word, and what it is linked to |
-| `diagram PROJECT-001 states` | A picture drawn from the specification |
-| `What happens to a cancelled refund?` | An answer from the pages and the specifications, with links |
-
-**Turn on the model.** Put any OpenAI-compatible address in `.env` (`MODEL_URL`, `MODEL_NAME`, `MODEL_KEY`), then `./aeion up` again.
-Without one, the chat gives the closest pages. The passages found for a question are sent to that model.
-
-**Build.** The project gets the rules of aeion-template and its own copy of the specification, and the agent works in a container
-that sees `projects/` and nothing else of your machine:
+**Start a project.** It gets the rules of aeion-template and its own copy of a specification. The agent works in a container that sees
+`projects/` and no other file of your machine. With Docker Desktop, it can reach the services that run on your machine:
 
 ```bash
 ./aeion new my-project PROJECT-001
-./aeion code my-project claude          # or codex, or pi; nothing opens a shell
+./aeion code my-project claude
 ```
 
-**Specify.** Put `specs/YOUR-PROGRAM/1.0.0.json` in the folder. The registry, the chat and a page for people follow by themselves.
-The two programs you find there are fictional examples: remove them when you have yours.
-[How to write one](https://github.com/OualidGuennif/aeion-framework/blob/main/playbooks/01_NEW_PROJECT_AXIOMSPEC.md).
+**Ask.** `PROJECT-001 REQ-004` gives that requirement word for word, and `diagram PROJECT-001 states` draws it: no model sees those questions.
+For the others you get the closest passages, or a written answer with its sources once `.env` names a model.
 
-`./aeion down` stops everything and keeps your data.
+**Specify.** Put `specs/YOUR-PROGRAM/1.0.0.json` in the folder. [aeion-framework](https://github.com/OualidGuennif/aeion-framework) checks and serves
+it, and `tools/framework/spec pull` takes it into any project. The two programs you find there are fictional examples.
+
+The rest of the guide is in the product, on the shelf `aeion-core`.
 
 ## For a team
 
-One machine runs aeion-core. Everybody else needs a browser, and for the code only aeion-template.
-
-1. **Addresses.** Your reverse proxy gives HTTPS to `127.0.0.1:6875` (pages), `:6876` (chat) and `:8787` (registry).
-2. **Sign-in.** In [Pocket ID](https://pocket-id.org) or any OpenID Connect provider, make one client with PKCE and two callback addresses,
-   `https://docs.example.com/oidc/callback` and `https://chat.example.com/oauth/oidc/callback`, and a group `admins`.
-3. **Settings, before the first start.** `cp .env.example .env`, uncomment and fill the block "For a team", then `./aeion up`. The group
-   administers; everybody else writes and asks. A chat that began without a sign-in keeps its first account.
-4. **Specifications.** Keep them in a Git repository of their own, with an owner per folder, and set `SPECS` to its checkout.
-   To publish is to merge, then `git pull` on this machine.
-
-A project on any other machine then takes the program it builds, and commits it. Agents read that copy, so nobody waits for this
-machine:
+Your reverse proxy or tunnel serves one address with HTTPS and sends it to `127.0.0.1:8700`. In `.env`, write that address, who
+administers and who may enter, then run `./aeion up`:
 
 ```bash
-export AEION_REGISTRY=https://spec.example.com AEION_FRAMEWORK_TOKEN=…
-tools/framework/spec pull PROJECT-001
+CORE_URL=https://core.example.com
+CORE_ADMIN=you@example.com
+OIDC_ISSUER=https://auth.example.com
+OIDC_CLIENT_ID=
+OIDC_GROUP=team
 ```
+
+One sign-in opens the chat and the pages. Cloudflare Access can do it too. Agents send the `CORE_TOKEN` that `./aeion up` wrote in `.env`.
+
+## Update
+
+`git pull && ./aeion up`. Your chats and your pages stay.
+
+From the version with three addresses, change `.env` first. The ports 6875, 6876 and 8787 become 8700. `DOCS_URL` and `CHAT_URL` become
+`CORE_URL`, `REGISTRY_TOKEN` becomes `CORE_TOKEN`, `CORE_ADMIN` replaces `OIDC_ADMIN_GROUP`, and `COMPOSE_FILE` goes away.
 
 ## Good to know
 
-- **Whoever can ask can find every indexed page.** Permissions per person are not applied in the chat. To keep pages out of it, narrow the
-  role `aeion-docs reader` in BookStack.
-- **An answer carries nothing out.** A page can try to make the model send the chat elsewhere, in the address of an image or a link. So an
-  answer keeps no image and only the addresses the model was given, and the browser refuses images and frames from other sites in the chat.
-- **Back up** the volumes `aeion-core_db` and `aeion-core_bookstack`, and `.env`. The search is rebuilt from the pages.
-- **The search** uses a small model, for many languages and without a graphics card. On 30 pages and 22 questions in English and French, the
-  right page is among the eight passages given to the model 20 times. After a change of that model, `./aeion down`, remove the volume
-  `aeion-core_weaviate` and start again.
-- **Hundreds of large specifications** need more memory: 1 GB per 1,000 releases of 200 kB, in `REGISTRY_MEMORY` and `DOCS_MEMORY`.
-- **Images and attached files** are not searched.
+- **Back up** `.env` and the volumes `aeion-core_db`, `aeion-core_bookstack` and `aeion-core_chat`. The search is rebuilt from your pages.
+- **Whoever can sign in can read everything.** There are no rights per page.
+- **An answer carries nothing out.** It keeps only the links the model was given, its HTML is shown as text, and the browser loads nothing
+  from another site.
+- **The search** uses words and a small model, without a graphics card. On the 40 pages of a new project and 22 questions, half of them in
+  French, the right page comes first 18 times and is always among the first eight.
+- **Time.** 159 pages and 11 programs load in two minutes on a laptop. What is loaded can be found at once.
 
-Everything is in [`compose.yaml`](compose.yaml), with every version pinned; the only code here is [`docs/`](docs/aeion_docs), about 600 lines
-that join the pages, the specifications and the chat. Its tests need Docker alone:
+## Work on it
+
+The code is in [`aeion_core/`](aeion_core). Its tests:
 
 ```bash
-docker compose run --rm --no-deps -v ./docs/tests:/app/tests:ro docs python -m unittest tests.test_docs
-docker compose exec -T docs python - < docs/tests/live.py      # in the running stack
+docker compose run --rm --no-deps -v ./tests:/app/tests:ro core python -m unittest discover -s tests -t .
+python3 tests/live.py          # what runs, seen from outside
+./aeion new demo && python3 tests/questions.py          # the search
 ```
 
-[MIT license](LICENSE). BookStack is under MIT and Weaviate under BSD-3-Clause. Open WebUI has
-[its own license](https://docs.openwebui.com/license), which asks to keep its branding above 50 users.
+[MIT license](LICENSE). The search model and Mermaid are under MIT, Barlow and IBM Plex Mono under the Open Font License. Open WebUI, BookStack,
+MariaDB, Weaviate and Caddy are their own images, unchanged, each under its own license. The one of Open WebUI asks to keep its name visible.

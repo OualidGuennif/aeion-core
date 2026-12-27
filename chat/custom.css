@@ -1,0 +1,6 @@
+/* Added to Open WebUI. The one model behind this chat reads text: no file, no voice. */
+#message-input-container div:has(> #input-menu-button), #message-input-container div:has(> #input-menu-button) + [aria-hidden],
+#message-input-container span:has(#input-menu-button) + [aria-hidden], #voice-input-button,
+#message-input-container div:has(> #voice-input-button) + div button[class*="rounded-full"]:not([id]) { display: none }
+/* The numbers of the sources, in an answer. */
+.markdown-prose a[href^="/docs/"] { text-decoration-thickness: 1px; text-underline-offset: 0.2em }
