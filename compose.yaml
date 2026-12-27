@@ -8,6 +8,7 @@ x-inside: &inside  # Only its own containers reach such a network: no other one,
   internal: true
   driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
 
+# @req REQ-005, REQ-013
 services:
   gateway:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0

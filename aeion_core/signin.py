@@ -78,6 +78,7 @@ def address(said):
     return email if EMAIL.fullmatch(email) and said.get("email_verified", True) in (True, "true") else ""
 
 
+# @req REQ-001, REQ-002, REQ-003, REQ-004, REQ-010
 class SignIn:
     def __init__(self, url="http://127.0.0.1:8700", token="", admin="", issuer="", client="", secret="", group="", access_issuer="", access_audience="",
                  hosts="", http=None):

@@ -41,6 +41,7 @@ RULES = """You answer questions about an organization's projects from the docume
 - Answer in the language of the question, short and direct. Write Markdown for a person, never JSON."""
 
 
+# @req REQ-012
 class ModelFailed(Exception):
     """The model gave no answer, or stopped in the middle. The passages found are shown."""
 
@@ -103,6 +104,7 @@ def too_many(held):
     return f"{len(names)} programs use this ID: {', '.join(names[:20])}. Name one, as in `{names[0]} {held[names[0]][0]}`."
 
 
+# @req REQ-011
 def direct(question, specs):
     """The answer to a question that needs no model, or None."""
     question = single(question)
@@ -185,6 +187,7 @@ def finished(text):
     return end
 
 
+# @req REQ-007
 class Release:
     """An answer on its way to the reader. It comes in pieces, and each piece leaves once, when it is whole and safe: with its
     numbers and its IDs turned into links, and its HTML shown as the text it is."""

@@ -84,9 +84,21 @@ def write(name, text):
     (FOLDER / name).write_text(text)
 
 
+# -- what starts is what was tested ------------------------------------------------------------------------------------
+
+# @req REQ-005, REQ-013
+compose, image = (ROOT / "compose.yaml").read_text(), (ROOT / "Dockerfile").read_text()
+taken = [name for name in re.findall(r"^    image: (\S+)", compose, re.M) if name not in ("aeion-core", "aeion-core-workspace")] + re.findall(r"^FROM (\S+)", image, re.M)
+check("each image has its digest", len(taken) > 5 and all(re.search(r"@sha256:[0-9a-f]{64}$", name) for name in taken))
+sources = re.findall(r"https://github\.com/\S+", compose)
+check("each repository it builds from has its commit", sources and all(re.search(r"\.git#[0-9a-f]{40}(:\S+)?$", place) for place in sources))
+downloads = re.findall(r"^ADD .*$", image, re.M)
+check("each download has its checksum", downloads and all("--checksum=sha256:" in line for line in downloads))
+packages = re.split(r"\n(?=\S)", (ROOT / "requirements.txt").read_text().strip())
+check("each package has its hash", "--require-hashes" in image and len(packages) > 20 and all("==" in one.split()[0] and "--hash=sha256:" in one for one in packages))
+
 # -- the chat ---------------------------------------------------------------------------------------------------------
 
-compose = (ROOT / "compose.yaml").read_text()
 settings = dict(re.findall(r"^      ([A-Z][A-Z_]+): *(.*)$", compose.partition("\n  chat:\n")[2].partition("\n    volumes:")[0], re.M))
 known = docker("compose", "exec", "-T", "chat", "python", "-c", "import pathlib,re;print(*set(re.findall(r\"(?:getenv|environ\\.get|_int_env)\\(\\s*'([A-Z_]+)'|'([A-Z_]+)': set_\", "
                "' '.join(p.read_text() for n in ('config.py','env.py','utils/security_headers.py') for p in [pathlib.Path('/app/backend/open_webui')/n]))))").stdout
