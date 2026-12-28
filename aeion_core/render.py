@@ -8,7 +8,7 @@ from markdown_it.token import Token
 
 ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]{3,6}\b")
 LINE = 500  # A title longer than this is cut: no expression here reads a line of a megabyte again and again.
-TAG = re.compile(r"<!--.*?(?:-->|$)|</?([a-zA-Z][\w-]*)\b[^<>]*>", re.S)
+TAG = re.compile(r"<!--.*?(?:-->|$)|</?([a-zA-Z][\w-]*+)[^<>]*+>", re.S)
 KEPT = {"br", "kbd", "sub", "sup", "details", "summary"}
 DROPPED = {"a", "img", "p", "div", "span", "picture", "source", "center", "script", "style", "iframe"}
 FOUND = re.compile(rf"({ID.pattern})|(https?://[^\s<>\"'`|\\]*[^\s<>\"'`|\\.,;:!?)\]*_])")

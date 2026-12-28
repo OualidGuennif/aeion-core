@@ -25,6 +25,7 @@ SKIPPED = {"node_modules", "vendor", "dist", "build", "target", "venv", "__pycac
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
           ".avif": "image/avif", ".svg": "image/svg+xml"}
 MAX_PAGE, MAX_IMAGE, MAX_DEPTH = 1_000_000, 10_000_000, 20
+MAX_FRONT = 10_000  # Characters of a front matter. A person writes a few hundred.
 GONE = 25  # Seconds something is away before it counts as removed. Longer than two looks: a disk can be late, or Git at work.
 INDEXES = ("index.md", "readme.md")
 LOCKS = ("axiom.lock.json", "spec/axiom.lock.json", "knowledge/spec/axiom.lock.json")
@@ -115,9 +116,20 @@ def named(file):
     return words[:1].upper() + words[1:]
 
 
+class NoAlias(yaml.SafeLoader):
+    """YAML where each value is written where it stands: a few lines never stand for many."""
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.YAMLError("an alias")
+        return super().compose_node(parent, index)
+
+
 def front(text):
     """{field: words} of a front matter. It is anybody's YAML: whatever it breaks, the page stays."""
-    said = yaml.safe_load(text)
+    if len(text) > MAX_FRONT:
+        raise ValueError(f"longer than {MAX_FRONT} characters")
+    said = yaml.load(text, NoAlias)
     said = said if isinstance(said, dict) else {}
     return {name: str(said[name]) for name in ("title", "description", "type", "status", "stale_after")
             if isinstance(said.get(name), (str, int, float)) or hasattr(said.get(name), "isoformat")}

@@ -1,6 +1,7 @@
 """The files, the pages, the search and the answers: what each part does, and what a hostile page cannot.
 
     docker compose run --rm --no-deps -v ./tests:/app/tests:ro core python -m unittest discover -s tests -t ."""
+import ast
 import asyncio
 import itertools
 import json
@@ -213,7 +214,8 @@ class Hostile(unittest.TestCase):
     def test_a_long_line_costs_no_time(self):
         """Each of these took seconds, or minutes, when an expression read the line again at each letter."""
         for text in ("# a" + " " * 100_000 + "x", "## " + "[" * 100_000, "<div" * 12_000 + "<a" * 25_000, "<!--" * 25_000, "![" * 50_000, "`" * 100_000, "# " + "_a" * 50_000,
-                     "http://" + "." * 100_000, "A-" * 50_000, "A1-" * 30_000, "{{@" * 30_000, "> [!NOTE" * 10_000, "- [ ]" * 20_000, "# a\n" * 20_000):
+                     "http://" + "." * 100_000, "A-" * 50_000, "A1-" * 30_000, "{{@" * 30_000, "> [!NOTE" * 10_000, "- [ ]" * 20_000, "# a\n" * 20_000,
+                     "<div>\n<" + "a-" * 30_000):
             with self.subTest(text[:20]):
                 started = time.monotonic()
                 library.parsed("p", "x.md", text)
@@ -305,6 +307,63 @@ class Files(unittest.TestCase):
             self.assertEqual(held.pages[f"shop/knowledge/{name}.md"].title, title)
         self.assertFalse([key for key in (*held.pages, *held.images) if "NOTES" in key or "me.md" in key])
 
+    def test_a_front_matter_is_short_and_says_each_thing_once(self):
+        def header(length):
+            start = "title: T\ndescription: D\n# "
+            return start + "x" * (length - len(start))
+        files = {"alias": "title: &t T\ndescription: *t", "merge": "a: &a {title: T}\n<<: *a\ndescription: D", "long": header(library.MAX_FRONT + 1),
+                 "longest": header(library.MAX_FRONT), "usual": "title: T\ndescription: D\nstatus: draft\nstale_after: 2027-06-30"}
+        with self.assertLogs("aeion-core", "WARNING") as said:
+            pages = view(folder(self, {f"knowledge/{name}.md": f"---\n{text}\n---\nIts words.\n" for name, text in files.items()})).pages
+        self.assertEqual({page.file: (page.title, page.description, page.text) for page in pages.values()},
+                         {f"knowledge/{name}.md": (*(("T", "D") if name in ("longest", "usual") else (name.capitalize(), "")), "Its words.\n") for name in files})
+        self.assertEqual((pages["shop/knowledge/usual.md"].status, pages["shop/knowledge/usual.md"].stale), ("draft", "2027-06-30"))
+        self.assertEqual(sorted(line.split(":")[2] for line in said.output), [f"shop/knowledge/{name}.md" for name in ("alias", "long", "merge")])
+
+    def test_a_front_matter_costs_no_time_and_no_memory(self):
+        """In a process of its own, with 5 seconds of processor and 512 MB more than it holds once everything is loaded."""
+        steps = "\n".join(f"a{at}: &a{at} {{<<: [{', '.join([f'*a{at - 1}'] * 7)}]}}" for at in range(1, 10))
+        many = "a: &a {" + ", ".join(f"k{at}: 1" for at in range(10_000)) + "}\nb:\n  <<: [" + ", ".join(["*a"] * 20_000) + "]"
+        files = {"steps": f"a0: &a0 {{x: 1}}\n{steps}", "many": many, "sixty": "x: 1" + ":1" * 200_000}
+        root = folder(self, {f"knowledge/{name}.md": f"---\n{text}\n---\n# Page {name}\n\nIts words.\n" for name, text in files.items()})
+        code = """if True:
+            import json, resource, sys, time
+            from aeion_core import library
+            from aeion_core.specs import Specs
+            held = library.Library([sys.argv[1]], Specs("/specs"))
+            size = int(open("/proc/self/statm").read().split()[0]) * resource.getpagesize() + 512 * 2**20
+            resource.setrlimit(resource.RLIMIT_AS, (size, size))
+            seconds = int(time.process_time()) + 5
+            resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
+            print(json.dumps({page.file: [page.title, page.text] for page in held.now().pages.values()}))"""
+        said = subprocess.run([sys.executable, "-c", code, str(root)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(said.returncode, 0, said.stderr[-2000:])
+        self.assertEqual(json.loads(said.stdout), {f"knowledge/{name}.md": [f"Page {name}", "\nIts words.\n"] for name in files})
+
+    def test_each_file_of_a_project_is_read_in_one_place(self):
+        """`library.read` refuses a link, a pipe and what is too long. The others here read what comes with the program, or open no file."""
+        found = set()
+
+        def walk(node, file, where):
+            for one in ast.iter_child_nodes(node):
+                if isinstance(one, ast.Call) and re.search(r"^open$|\.(open|read_bytes|read_text)$", callee := ast.unparse(one.func)):
+                    found.add((file, where, callee))
+                walk(one, file, f"{where}.{one.name}".lstrip(".") if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else where)
+        for file in Path(app.__file__).parent.glob("*.py"):
+            walk(ast.parse(file.read_text()), file.name, "")
+        self.assertEqual(found, {
+            ("library.py", "read", "open"), ("library.py", "read", "os.open"),
+            # What comes with the program.
+            ("app.py", "frame", "(static / 'diagram.js').read_text"), ("app.py", "frame", "(static / 'diagram.html').read_text"),
+            ("app.py", "frame", "(static / 'fonts/barlow-400.woff2').read_bytes"), ("app.py", "main", "(root / 'mermaid.js').read_text"),
+            ("signin.py", "", "(Path(__file__).resolve().parent / 'static/message.html').read_text"), ("search.py", "Meaning.__init__", "model.read_bytes"),
+            # The specifications and the index: `open` is a method of ours.
+            ("library.py", "Library.programs", "self.specs.open"), ("app.py", "create.search", "specs.open"), ("answer.py", "direct", "specs.open"),
+            ("answer.py", "answer", "specs.open"), ("specs.py", "Specs.named", "self.open"), ("specs.py", "Specs.context", "self.open"),
+            ("specs.py", "Specs.refused", "self.open"), ("specs.py", "Specs.diagram", "self.open"), ("follow.py", "Follower.turn", "self.index.open"),
+            ("search.py", "Index.put", "self.open"), ("search.py", "Index.keep", "self.open"),
+        }, "a file of a project is read with library.read, and with nothing else")
+
     def test_folders_without_end_cost_no_other(self):
         root = folder(self, {"knowledge/good.md": "# Good"})
         here = os.open(root / "shop/knowledge", os.O_RDONLY)
@@ -372,6 +431,40 @@ class Shelves(unittest.TestCase):
         self.assertIn('<img src="/library/file/shop/knowledge/art/plan.svg" alt="a drawing">', rules)
         self.assertIn('<span title="../../src/shop.py">code</span>', rules)
         self.assertRegex(refunds, r'<a href="/docs/books/project-001-[a-z-]+/page/requirements#bkmrk-req-004">REQ-004</a>')
+
+    def test_a_picture_that_became_a_link_is_not_copied(self):
+        outside = folder(self, {"private.png": "Not of this project"}, "out") / "out/private.png"
+        for start in (False, True):  # A picture BookStack holds already, and one it never saw.
+            with self.subTest(start=start):
+                world, sent = World(self), []
+                if not start:
+                    world.turn()
+                    world.write("knowledge/art/till.png", "Another PNG")
+                world.write("knowledge/accents.md", "# Livraison\n\nLes colis partent le jeudi.\n")
+                before, listed = [*world.bookstack.rows["image-gallery"]], world.library.now()
+                picture = world.root / "shop/knowledge/art/till.png"
+                picture.unlink()
+                picture.symlink_to(outside)
+                world.bookstack.failing = lambda request, sent=sent: sent.append(request.content)
+                with mock.patch.object(bookstack, "GONE", 0), self.assertLogs("aeion-core", "WARNING") as said:
+                    world.follower.turn(listed)
+                    self.assertFalse([content for content in sent if b"Not of this project" in content], "the target of the link was sent")
+                self.assertIn("shop/knowledge/art/till.png not copied", "\n".join(said.output))
+                self.assertIn("jeudi", world.page("Livraison")["html"])
+                self.assertEqual([*world.bookstack.rows["image-gallery"]], before)
+
+    def test_a_picture_is_read_once(self):
+        self.world.write("knowledge/art/door.png", "A door")
+        with mock.patch.object(bookstack, "read", wraps=library.read) as read:
+            def names():
+                self.world.turn()
+                return [call.args[0].name for call in read.call_args_list]
+            self.assertEqual(names(), ["door.png"])
+            self.assertEqual(names(), ["door.png"])  # Nothing changed: nothing is read.
+            self.books.rows["image-gallery"].clear()
+            read.reset_mock()
+            self.assertEqual(sorted(names()), ["door.png", "till.png"])
+        self.assertEqual(len(self.books.rows["image-gallery"]), 2)
 
     def test_a_specification_is_a_book_with_an_anchor_for_each_object(self):
         for name, one in SPECS.open().items():
