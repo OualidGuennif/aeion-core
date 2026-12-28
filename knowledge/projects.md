@@ -51,6 +51,8 @@ You can also write pages here, in a book of your own. The chat finds them within
 | A code block marked `mermaid` | A diagram |
 | `REQ-004` | A link to that requirement |
 
+The lines between the two `---` are read up to 10,000 characters and without YAML aliases. Otherwise the page is shown without them.
+
 A project is a shelf, a folder is a book, and a folder inside it is a chapter. They follow the links of each `index.md`, then the alphabet.
 
 A bare `REQ-004` belongs to the program named in the project's `axiom.lock.json`. Elsewhere, write `PROJECT-001 REQ-004`.

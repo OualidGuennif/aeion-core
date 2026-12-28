@@ -15,7 +15,7 @@ import time
 
 import httpx
 
-from .library import GONE, Folder, Page, within
+from .library import GONE, MAX_IMAGE, Folder, Page, read, within
 from .render import render, still
 from .search import SPECS
 from .specs import book as book_of
@@ -284,11 +284,15 @@ class Shelves:
             if not key.lower().endswith(PICTURES) or not first:
                 continue
             try:
-                known[key] = self.known[key] if key in self.known and self.known[key][0] == state else (state, hashlib.sha256(path.read_bytes()).hexdigest()[:12])
+                if key in self.known and self.known[key][0] == state:
+                    known[key] = self.known[key]
+                if key not in known or known[key][1] not in held:
+                    content = read(path, MAX_IMAGE)
+                    known[key] = state, hashlib.sha256(content).hexdigest()[:12]
                 name = known[key][1]
                 if name not in held:
                     held[name] = self.api.call("POST", "image-gallery", data={"type": "gallery", "uploaded_to": first["id"], "name": f"{name} {posixpath.basename(key)}"[:180]},
-                                               files={"image": (posixpath.basename(key).lower(), path.read_bytes())})
+                                               files={"image": (posixpath.basename(key).lower(), content)})
                 self.pictures[key] = "/docs/" + held[name]["url"].partition("/docs/")[2]
             except (OSError, httpx.HTTPStatusError) as error:
                 log.warning("%s not copied: %s", key, error)
