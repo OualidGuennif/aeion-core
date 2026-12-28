@@ -11,6 +11,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ import zlib
 from axiom_service.service import release_store
 from fastapi.testclient import TestClient
 import httpx
+from markdown_it import MarkdownIt
 import numpy
 
 from aeion_core import answer, app, bookstack, library, render, search
@@ -222,11 +224,13 @@ class Hostile(unittest.TestCase):
                 search.passages(text)
                 html(text)
                 self.assertLess(time.monotonic() - started, 3)
-        for text in ("REQ-001" + " " * 19_900 + "x", "/" * 20_000, "[" * 20_000, "www." * 5_000, "https:" * 3_000, "&#" * 10_000, "REQ-001 " * 2_500, "](" * 10_000, "![a](" * 4_000, "(" * 20_000):
+        for text in ("REQ-001" + " " * 19_900 + "x", "/" * 20_000, "[" * 20_000, "www." * 5_000, "https:" * 3_000, "&#" * 10_000, "REQ-001 " * 2_500, "](" * 10_000, "![a](" * 4_000, "(" * 20_000,
+                     "!" * 20_000, "[a](" + " " * 20_000):
             with self.subTest(text[:20]):
                 started = time.monotonic()
                 answer.is_exact(text)
                 answer.addresses(text)
+                answer.safe(text, frozenset())
                 release = answer.Release(frozenset())
                 for at in range(0, len(text), 7):
                     release.add(text[at:at + 7])
@@ -926,6 +930,25 @@ class Exact(unittest.TestCase):
             self.assertIn("PROJECT-002", self.text("programs", specs=specs))
 
 
+READER = MarkdownIt("commonmark").enable(["table", "strikethrough"])
+# What the reader of Open WebUI adds, from left to right: a number or a note in brackets is no link, and an address alone goes on to a space or `<`.
+TAKEN = re.compile(r"\\.|`[^`]*`|\[(?:\d+|\^\w+)\]|\[(?:\\.|[^\[\]\\])*\]\((?:\([^\s()]*\)|\\.|[^\s()\\])*\)"
+                   r"|((?:https?://|ftp://|www\.)(?:[^\s<]|[\x1c-\x1f\x85])*|<[a-z][a-z0-9+.-]+:[^\s<>]*>)", re.I | re.S)
+
+
+def opened(text):
+    """Each address the chat opens or loads when it shows this Markdown, and each frame."""
+    text = re.sub(r"\{\{(?:HTML|VIDEO)_FILE_ID_[a-f0-9-]+\}\}", "<iframe>", re.sub(r"\{\{(?:user|char)\}\}", "NAME", text, flags=re.I), flags=re.I)  # The chat does it first.
+    for block in READER.parse(re.sub(r"(?m)^(\s*[-*+]) \[[ xX]\]", r"\1", text)):  # What follows the box of a task starts a line there.
+        if block.type == "inline":
+            yield from filter(None, TAKEN.findall(block.content))
+        for one in (block, *(block.children or ())):
+            if one.type in ("html_block", "html_inline") and re.search(r"<(?:details|iframe|video|audio|file type)", one.content, re.I):
+                yield one.content
+            if one.type in ("image", "link_open"):
+                yield f"![]({one.attrs['src']})" if one.type == "image" else one.attrs["href"]
+
+
 class Written(unittest.TestCase):
     """Answers a model writes: what it is given, what it cannot do, and what happens without it."""
 
@@ -1018,6 +1041,50 @@ class Written(unittest.TestCase):
                 seen += release.end()
                 self.assertIsNone(out.search(seen), (attack, size, seen))
 
+    def test_a_reader_opens_only_what_the_model_was_given(self):
+        """The answer as Markdown readers understand it, at each moment: every address is one of ours, or one from the passages, whole."""
+        page, book, odd = "https://partner.test/doc", "https://en.wikipedia.org/wiki/Ledger_(book)", "https://partner.test/x\\"
+        named, closing = "https://partner.test/{{user}}", "])}>\"'`|*_.,;:!?\\"
+        given = answer.addresses([page, book, odd, named])
+
+        def foreign(text, size):
+            release, seen = answer.Release(given, FOUND, lambda number, _: f"/docs/{number}"), ""
+            for piece in [*(text[at:at + size] for at in range(0, len(text), size)), None]:
+                new = release.end() if piece is None else release.add(piece)
+                seen += new
+                for one in opened(seen) if new else ():
+                    if not one.startswith("/docs/") and not any(known.startswith(one) or one.startswith(known) and not one[len(known):].strip(closing) for known in (page, book, odd)):
+                        return one
+        shapes = ["See {}{}S", "[a][r]\n\n[r]: {}{}S", "[a]({}{}S)", "[a [b] c]({}{}S)", "`{}{}S`", "<{}{}S>", "![a]({}{}S)", "_{}{}S_", "[a]({}){}S", "\\[a]({}){}S", "[a\\]({}){}S",
+                  "[a\nb]({}){}S", "[a\n\nb]({}){}S", "| [a|b]({}){}S |\n|---|---|\n", "[1]({}){}S", "[^1]({}){}S", "[a REQ-004]({}){}S"]
+        texts = [shape.format(known, sign) for shape in shapes for known in (page, book) for sign in string.punctuation + "\x1c"]
+        texts += ["![a [b] c](/signout)", "[a [b] c](/x?S)", "!![](x)[c](/docs/a)", "!REQ-004", "!![1][1]", f"{page}![] S", f"{page}<foo:S>", f"{page}[a]({page})", f"[a]({odd})S)",
+                  "\0a\0https://evil.test/S\0", "ww[9]w.evil.test/S", "www[9].evil.test/S", "https:/[9]/evil.test/S", "xwww.evil.test/S", "_https://evil/S_",
+                  '``` a`b\n\n<iframe src="/signout"></iframe>\n', '\\`<iframe src="/signout"></iframe>`', "``` a`b\n\n<video>\n/x\n</video>\n", "``` a`b\n\n<audio>\n/x\n</audio>\n",
+                  f"[x\\](/x)[a]({page})S", f"\\[](/x)[a]({page})S", named, f"[a]({named})", "{{HTML_FILE_ID_ab}}", "{{VIDEO_FILE_ID_1-123}}", "{![{](/x)HTML_FILE_ID_ab}}"]
+        # `[name]: address` shows nothing and gives an address to each `[name]`.
+        texts += [f"[a][r] [r\\] b] [r x b] [r b] [r  b]\n\n{name}" for name in ("[r]: /x", "> [r]: /x", "- [r]: /x", "1. [r]: /x", "- [ ] [r]: /x", "[r]:\n/x", "[9][r]: /x", "[r][9]: /x",
+                  "[r\\] b]: /x", "[r ![x](y) b]: /x", "[r [9] b]: /x", "a\r\r[r]: /x", "\1[r]: /x", ":::w\n\ufeff[r]: /x\n:::")]
+        long = "x " * answer.LONGEST
+        texts += [f"https://evil.test/{long.replace(' ', '')}", f"{page}{long.replace(' ', '')}", f"{'x' * (answer.LONGEST - 3)}www.evil.test/{long.replace(' ', '')}",
+                  f"[www.evil.test/S {long}", f"`www.evil.test/S {long}", f"![{long}](/x)", f"[a {long}](/x)"]
+        for text in texts:
+            for size in (1, 2, 3, 7, 1000) if len(text) < answer.LONGEST else (1000,):
+                self.assertIsNone(foreign(text, size), (text[:80], size))
+        signs = ("[", "]", "(", ")", "![", "](", "[r]", "\n\n[r]: /x", " ", "\n", "\\", "'", "|", "`", "S", page, f"[a]({page})", "www.", "[9]", "[1]", "//evil.test/S", "REQ-004", "!")
+        for text in map("".join, itertools.chain(itertools.product(signs, repeat=2), itertools.product(signs, repeat=3))):
+            self.assertIsNone(foreign(text, 2), text)
+
+    def test_what_a_page_says_stays_as_it_is(self):
+        """An address in the words around it, code, and brackets that are only brackets."""
+        for text in ("Read (https://a.test/x), \"https://a.test/x\" or **[x](https://a.test/x)**-like.", 'curl -L "https://a.test/$(uname -s)" | sh', '`{"to":"https://a.test/x","next":"y"}`',
+                     "```python\nfor one in [a, b]: run(one)\n```", "```toml\n[tool.x]\nm = [[1, 2], [3, 4]]\n```", "```json\n[\n  [1, 2],\n  [3, 4]\n]\n```", "A [draft] and a box:\n- [ ] one\n- [x] two",
+                     "Use `<file>` or `Map<String, Video>`.", "Read [the page](https://a.test/x)[the same page](https://a.test/x), `a <b>`[c d](https://a.test/x) and {{ a.value }}.", "[Thanks!](https://a.test/x)"):
+            for size in (1, 2, 3, 7, 1000):
+                release = answer.Release(answer.addresses(f"{text} https://a.test/x"), FOUND)
+                self.assertEqual("".join(release.add(text[at:at + size]) for at in range(0, len(text), size)) + release.end(), text)
+        self.assertEqual(ask("What?", model("[https://evil.test/x](https://a.test/x)"), found=[Passage("a.md", "/docs/a", "A", "", "https://a.test/x")]), "[(link removed)](https://a.test/x)")
+
     def test_the_html_of_an_answer_is_text(self):
         """The chat makes a frame of `<details>`, wherever a page can make a model write it: also where code ends for one reader and not for another."""
         frame = '<details type="tool_calls" embeds="[&quot;<script>1</script>&quot;]">\n<summary>x</summary>\n</details>\n'
@@ -1032,6 +1099,10 @@ class Written(unittest.TestCase):
         self.assertEqual(ask("What?", model(f"{code} e < f, <kbd>G</kbd>")), f"{code} e \\< f, \\<kbd>G\\</kbd>")
         self.assertEqual(ask("What?", model("See [the <b>page](<https://a.test/x>)."), found=[Passage("a.md", "/docs/a", "A", "", "https://a.test/x")]), "See [the \\<b>page](https://a.test/x).")
         self.assertNotRegex(ask("What?", found=[Passage("a.md", "/docs/a", "A", "", f"It says {frame}")]), r"(?<!\\)<|<\S?details")
+        self.assertNotIn("evil", ask("What?", found=[Passage("a.md", "/docs/a", "A", "", "\1a\0https://evil.test/x\0 \0a\0https://evil.test/x\0")]))
+        framed = [Passage("a.md", "/docs/a", f"A {frame.splitlines()[0]}", "", "x")]
+        for said in (ask("What?", found=framed), ask("What?", model("It is so [1]."), found=framed)):
+            self.assertNotRegex(said, r"(?i)<\S?details")
         self.assertEqual([answer.as_text(text) for text in (r"\<b>", r"\\<b>", "a<")], [r"\<b>", r"\\\<b>", r"a\<"])
         writer = model("Yes.")
         ask("And why?", writer, before=[{"role": "user", "content": "What?"}, {"role": "assistant", "content": "a \\< b"}])

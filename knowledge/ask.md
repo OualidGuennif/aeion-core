@@ -38,7 +38,8 @@ the requirements the question names, and a number for the conversation. With a m
 ## What an answer cannot do
 
 A page can try to make the model send your chat elsewhere, through the address of an image, a link or a script. So an answer shows no image,
-keeps only the addresses the model was given, and shows HTML as text.
+keeps only the addresses the model was given, each one whole and with nothing added, and shows HTML as text. Only you can sign out: nothing
+an answer or a page shows does it for you.
 
 ## For agents
 
