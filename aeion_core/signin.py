@@ -205,6 +205,9 @@ class SignIn:
         """The end of a session, here and in the browser. A copy of its cookie opens nothing any more."""
         if not same_site(request):
             raise Refused("Another site asked to sign you out.")
+        # A picture or a frame of a page asks by itself. A person goes there with the whole page, or presses a button.
+        if request.method != "POST" and request.headers.get("sec-fetch-dest", "document") != "document":
+            raise Refused("Only you can sign out, not something a page shows.")
         if self.alone:
             return RedirectResponse("/", 303)
         with self.lock:

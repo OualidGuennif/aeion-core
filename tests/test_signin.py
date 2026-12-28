@@ -124,6 +124,8 @@ class Team(Door, unittest.TestCase):
         for headers in ({"origin": "https://evil.test"}, {"origin": "null"}, {"sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate"}, {"sec-fetch-site": "same-site"}):
             for method in ("GET", "POST"):
                 self.assertEqual(self.http.request(method, "/signout", headers=headers).status_code, 403)
+        for shown in ("image", "iframe", "empty"):  # What a page shows asks by itself. A person goes there, or presses a button.
+            self.assertEqual(self.http.get("/signout", headers={"sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate" if shown == "iframe" else "no-cors", "sec-fetch-dest": shown}).status_code, 403)
         self.assertEqual(self.door().status_code, 200)
         left = self.http.get("/signout", headers={"sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate"})
         self.assertIn("You are signed out.", left.text)

@@ -16,16 +16,29 @@ EXACT = re.compile(rf"({ID.pattern}(?:[ ,]{{1,3}}{ID.pattern})*) ?[?.!]?")
 DRAW = re.compile(rf"/?DIAGRAM((?: (?:MAP|STATES|DATA|{ID.pattern}))*) ?[?.!]?")
 LIST = re.compile(r"/?(?:PROGRAMS|PROGRAMMES|SPECS) ?[?.!]?")
 PASSAGES, CLOSEST, HISTORY, LONGEST = 8, 5, 6, 2000
-# An address: with its scheme, without it (//host), or as www. A browser takes a backslash for a slash.
-ADDRESS = re.compile(r"(?:\b(?:https?|ftp|wss?)\s*:|(?<![\\/])[\\/]{2,}+(?=[\w-]+\.\w|\d{7}|0x|\[)|\bwww\.)(?:\([^\s()]*\)|[^\s()<>\"'`\]|])*", re.I)
-IMAGE = re.compile(r"!\[([^\[\]]*)\]\s*(?:\([^()]*\)|\[[^\[\]]*\])?")
-LINK = re.compile(r"\[([^\[\]]*)\]\(\s*<?((?:\([^()]*\)|[^()])*)\)")
+SIGNS = ".,;:!?*_"  # They end a sentence, not an address.
+# How an address starts: with its scheme, without it (//host), or as www. A browser takes a backslash for a slash.
+SCHEME = r"(?:\b(?:https?|ftp|wss?)\s*:|(?:https?|ftp)://|(?<![\\/])[\\/]{2,}+(?=[\w-]+\.\w|\d{7}|0x|\[)|www\.)"
+ADDRESS = re.compile(SCHEME + r"(?:\([^\s()]*\)|[^\s()<>\"'`\]|])*", re.I)
+UNSEEN = re.compile(r"[\r\0\1\ufeff]")  # Two are our own marks. After the two others, some readers start a line.
+# What a reader can take for it: all that is glued to it, up to a space or `<`. A link that is kept stands here between \1 and \0.
+GLUED = re.compile(rf"\x01[^\0]*\0[^\0]*\0|{SCHEME}(?:[^\s<\0\1]|[\x1c-\x1f\x85])*", re.I)
+CLOSED = re.compile(rf"({ADDRESS.pattern})([\])}}>\"'`|*_.,;:!?]*\Z|[\])}}>\"'`|]?)", re.I)
+IMAGE = re.compile(r"!\[([^\[\]]*)\](?:\s*(?:\([^()]*\)|\[[^\[\]]*\]))?")
+LINK = re.compile(r"\[([^\[\]]*)\]\(\s*+<?((?:\([^()]*\)|[^()])*)\)")
+# The words of a link that every reader sees as one: on one line, in one cell, and neither a number nor a note.
+WORDS = re.compile(r"(?!\^|\d+\s*(?:[#,]|$))[^\\|\n]*")
+# What can come before the first word of a line. There, `[name]: address` gives an address to each `[name]`, and shows nothing.
+START = r"(?:[^\S\n]|>|(?:[*+-]|\d+[.)]|\[[ xX]\])[^\S\n])*+"
+NAMED = re.compile(rf"^({START})(\[(?:\\.|[^\[\]\\])*+)(\]:|\Z)", re.M | re.S)
 # What is never touched when a number or an ID becomes a link: code, and a link that is there already.
-MARKED = re.compile(r"(```|`[^`\n]*`|\[[^\[\]]*\]\([^()\s]*\))")
+MARKED = re.compile(rf"(```|`[^`\n]*`|\[[^\[\]]*\]\((?:\([^()\s]*\)|[^()\s])*\))|\[(\d{{1,2}}(?:, ?\d{{1,2}})*)\](?!\()|({ID.pattern})")
 OPENING = re.compile(r"\[|`+")
-TAG = re.compile(r"(?<!\\)((?:\\\\)*)<")
-FRAME = re.compile(r"<(?=/?details)", re.I)
-CITED = re.compile(rf"\[(\d{{1,2}}(?:, ?\d{{1,2}})*)\](?!\()|({ID.pattern})")
+# An address alone takes the backslash that follows it, so a tag stands one space after it.
+TAG = re.compile(r"((?:https?://|ftp://|www\.)[^\s<]*+)(<?)|(?<!\\)((?:\\\\)*)<", re.I)
+FRAME = re.compile(r"<(?=/?(?:details|(?:iframe|video|audio)\b|file type))", re.I)
+# The chat puts a frame, or the name of the reader, in place of these. An address that holds one is never whole.
+FILLED = re.compile(r"\{(?=\{(?:(?:user|char)\}\}|(?:html|video)_file_id_))", re.I)
 OURS = re.compile(r" ?\[\[\d+\]\]\([^()\s]*\)|\n+\*\*Sources\*\*\n.*", re.S)
 RULES = """You answer questions about an organization's projects from the documents given with the question, and only from them.
 - `passages` are pages people wrote. `specifications` hold exact requirements, per program, and win when a page disagrees; say so
@@ -142,7 +155,7 @@ def direct(question, specs):
 def addresses(value):
     """Every address in a text, or in the texts a document holds."""
     if isinstance(value, str):
-        return {found[0].rstrip(".,;:!?*_") for found in ADDRESS.finditer(value)}
+        return {found[0].rstrip(SIGNS) for shape in (ADDRESS, GLUED) for found in shape.finditer(value) if not FILLED.search(found[0])}
     inside = value.values() if isinstance(value, dict) else value if isinstance(value, (list, tuple)) else ()
     return set().union(*map(addresses, inside))
 
@@ -151,25 +164,42 @@ def safe(text, known):
     """A model's Markdown, without what could carry the chat out. A page can ask the model to write an image whose address
     holds the question or another page: the browser would call it by itself. So no image, and no address the model did not
     copy whole from what it was given."""
+    def link(found):
+        words, to = found[1], found[2].strip(" >")
+        if to not in known:
+            return f"{words} (link removed)" if addresses(to) else words
+        kept = "\\" not in to and WORDS.fullmatch(words)
+        return f"\1{GLUED.sub(glued, words)}\0{to}\0" if kept else f"{words} ({to})"
+
+    def glued(found):
+        said = found[0] if found[0][0] == "\1" or found[0].rstrip(SIGNS) in known else CLOSED.sub(closed, found[0])
+        return said + " " * (found[0][0] != "\1" and found.string[found.end():found.end() + 1] == "\1")
+
+    def closed(found):
+        if found[1].rstrip(SIGNS) not in known:
+            return f"(link removed){found[2]}"
+        return found[0] + " " * (found.end() < len(found.string))
+
     # `&#104;ttps://` is an address once the browser has read it.
     text = re.sub(r"&(?=#|(?:colon|sol|bsol|period|tab|newline)\b)", "&amp;", text, flags=re.I)
-    text = IMAGE.sub(r"\1", text)
-    text = LINK.sub(lambda link: f"[{link[1]}]({link[2].strip(' >')})" if link[2].strip(" >") in known else link[1] if not addresses(link[2]) else f"{link[1]} (link removed)", text)
-    return ADDRESS.sub(lambda found: found[0] if found[0].rstrip(".,;:!?*_") in known else "(link removed)", text)
+    text = GLUED.sub(glued, LINK.sub(link, IMAGE.sub(r"\1", text))).replace("](", "] (")
+    text = re.sub(rf"(?<!!)!++(?=[\[\1]|{ID.pattern})", "", text).replace("\\\1", "\\ \1")  # After a backslash, a bracket opens no link.
+    return FILLED.sub("{ ", re.sub(r"\x01([^\0]*)\0([^\0]*)\0", r"[\1](\2)", text))
 
 
 def as_text(text, code=False):
     """This Markdown with its HTML shown as the text it is. Open WebUI makes a frame of `<details`, even after a backslash, so it gets
     a space, and in code too: where code ends for this program, it may not for the browser."""
     text = FRAME.sub("< ", text)
-    return text if code else TAG.sub(r"\1\<", text)
+    return text if code else TAG.sub(lambda found: f"{found[3]}\\<" if found[1] is None else found[1] + " \\<" * bool(found[2]), text)
 
 
 def finished(text):
-    """How much of a text that is still being written can be judged: up to its last space, and no link, image or code left open."""
-    end, at = max(text.rfind(" "), text.rfind("\n")) + 1, 0
+    """How much of a text that is still being written can be judged: up to a space, with no link, image or code left open before it."""
+    end, at, cut = spaced(text), 0, 0
     while (mark := OPENING.search(text, at)) and mark.start() < end:
-        first, at = mark.start(), mark.end()
+        first = mark.start()
+        cut, at = spaced(text, at, first) or cut, mark.end()  # Never inside what is closed already.
         if mark[0] == "[":
             close = text.find("]", at)
             after = text[close + 1:close + 2] if close > 0 else ""
@@ -177,14 +207,18 @@ def finished(text):
                 close = text.find(")" if after == "(" else "]", close + 2)
                 after = text[close + 1:close + 2] if close > 0 else ""
             if close < 0 or not after or close >= end:
-                return max(first - (text[first - 1:first] == "!"), 0)
+                return cut
             at = close
         elif len(mark[0]) < 3:  # The lines of a block of code leave as they come. Code inside a line leaves whole.
             close = text.find(mark[0], at)
             if close < 0 and "\n\n" not in text[at:] or close >= end:
-                return first
+                return cut
             at = max(close, first) + len(mark[0])
     return end
+
+
+def spaced(text, start=0, end=None):
+    return max(text.rfind(" ", start, end), text.rfind("\n", start, end)) + 1
 
 
 # @req REQ-007
@@ -194,55 +228,65 @@ class Release:
 
     def __init__(self, known, sources=(), number=lambda *_: None):
         self.known, self.sources, self.number = known, sources, number
-        self.waiting, self.fenced, self.cited, self.named = "", False, [], None
+        self.waiting, self.start, self.fenced, self.cited, self.named = "", True, False, [], None
 
     def add(self, piece):
-        self.waiting += piece
+        self.waiting += UNSEEN.sub("", piece)
         out = []
         while (end := finished(self.waiting)) or len(self.waiting) > LONGEST:
-            # A bracket that never closes is only a bracket.
-            part = self.waiting[:end or (12 if "<" in self.waiting[:2] else 2)]  # Never in the middle of `<details`.
-            self.waiting = self.waiting[len(part):]
-            out.append(self.linked(safe(part, self.known)) if end else self.linked(part.replace("[", "\\[").replace("!", "")))
+            if not end and (mark := re.match(r"!*\[|`+", self.waiting)):  # A bracket that never closes is only a bracket.
+                out.append(mark[0] if mark[0][0] == "`" else "\\[")
+                self.waiting = self.waiting[mark.end():]
+            else:  # A word that never ends is cut, by a space: the next piece adds nothing to an address.
+                out.append(self.leave(end or LONGEST) + " " * (not end))
         return "".join(out)
 
     def end(self):
-        part, self.waiting = self.waiting, ""
-        return self.linked(safe(part, self.known))
+        return self.leave(len(self.waiting))
+
+    def leave(self, end):
+        part, self.waiting = self.waiting[:end], self.waiting[end:]
+        said = "\1" * (not self.start) + self.linked(safe(part, self.known))
+        said = NAMED.sub(lambda found: f"{found[1]}{found[2]}] :" if found[3] else f"{found[1]}\\{found[2]}", said).removeprefix("\1")
+        *before, line = said.rsplit("\n", 1)
+        self.start = bool((self.start or before) and re.fullmatch(START, line))
+        return said
 
     def linked(self, text):
-        out = []
-        for part in MARKED.split(text):
-            if part == "```":
+        out, last = [], 0
+        for found in MARKED.finditer(text):
+            self.between(out, text[last:found.start()])
+            last = found.end()
+            if found[0] == "```":
                 self.fenced = not self.fenced
-            if self.fenced or part.startswith(("`", "[")) and MARKED.fullmatch(part):
-                out.append(as_text(part, code=self.fenced or part.startswith("`")))
-                self.named = None if part.strip() else self.named
-                continue
-            last = 0
-            for found in CITED.finditer(part):
-                between, last = part[last:found.start()], found.end()
-                self.named = None if between.strip() else self.named  # `PROJECT-001 REQ-004` names the program of the ID.
-                out += [as_text(between), self.cite(found)]
-            out.append(as_text(part[last:]))
-            self.named = None if part[last:].strip() else self.named
+            if self.fenced or found[1]:
+                out.append(as_text(found[0], code=self.fenced or found[0].startswith("`")))
+                self.named = None
+            else:
+                out.append(self.cite(found))
+        self.between(out, text[last:])
         return "".join(out)
 
+    def between(self, out, text):
+        out.append(as_text(text, code=self.fenced))
+        self.named = None if text.strip() else self.named  # `PROJECT-001 REQ-004` names the program of the ID.
+
     def cite(self, found):
-        if found[2]:
-            to, self.named = self.number(found[2], self.named), found[2]
-            return f"[{found[2]}]({to})" if to else found[2]
+        if found[3]:
+            to, self.named = self.number(found[3], self.named), found[3]
+            return f"[{found[3]}]({to})" if to else found[3]
         links = []
-        for at in map(int, re.findall(r"\d+", found[1])):
+        for at in map(int, re.findall(r"\d+", found[2])):
             if 0 < at <= len(self.sources):
                 self.cited += [at] * (at not in self.cited)
                 links.append(f"[[{at}]]({self.sources[at - 1].link})")
-        return " ".join(links)
+        # The number of no source goes away, but not from the middle of a word: its two halves could make an address.
+        return " ".join(links) or ("" if re.match(r"[.,;!?)]*(?:\s|$)", found.string[found.end():]) else found[0])
 
 
 def source(one, at):
     name = f"{one.title} › {one.heading}" if one.heading else one.title
-    return f"{at}. [{name.translate({ord(sign): f'\\{sign}' for sign in '[]*_`<>'})}]({one.link})"
+    return f"{at}. [{as_text(name.translate({ord(sign): f'\\{sign}' for sign in '\\[]*_`>'}))}]({one.link})"
 
 
 def closest(found):
@@ -255,7 +299,7 @@ def closest(found):
         text = " ".join(f"· {words}" if line.lstrip().startswith("- ") else words for line in said.splitlines()[:12] if not line.startswith(("```", "| ---"))
                         if (words := plain(line.replace("|", " ").strip(" >#-")))).removeprefix("· ")
         text = text if len(text) <= 260 else text[:260].rsplit(" ", 1)[0] + "…"
-        lines.append(f"{source(one, at)}  \n   {as_text(safe(text.replace('[', '\\['), frozenset()))}")
+        lines.append(f"{source(one, at)}  \n   {as_text(safe(UNSEEN.sub('', text).replace('[', '\\['), frozenset()))}")
     return "\n".join(lines) if found else "The pages do not say it, or not in these words."
 
 
