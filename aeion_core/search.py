@@ -15,7 +15,7 @@ import uuid
 import httpx
 import numpy
 
-from .render import LINE, plain, slug
+from .render import LINE, LONG, MOST, plain, slug
 
 log = logging.getLogger("aeion-core")
 SPECS, WRITTEN = "spec:", "written:"  # A source is the path of a page of Git, or begins with one of these.
@@ -92,13 +92,15 @@ class Sections:
         self.path, self.anchor = [part for part in self.path if part[0] < level] + [(level, title)], anchor
 
     def close(self):
-        self.found.append((" › ".join(title for _, title in self.path), self.anchor, re.sub(r"\A\s*\n", "", "\n".join(self.lines).rstrip())))  # Its first line may be indented.
+        self.found.append((" › ".join(title for _, title in self.path)[:LINE], self.anchor, re.sub(r"\A\s*\n", "", "\n".join(self.lines).rstrip())))  # Its first line may be indented.
         self.lines = []
         return self.found
 
 
 def passages(markdown):
-    """[(heading path, anchor, text)] of a page of Git. A # inside a code block is code."""
+    """[(heading path, anchor, text)] of a page of Git. A # inside a code block is code, and a page shown as plain text has no heading."""
+    if len(markdown) > LONG:
+        return cut([("", "", markdown)])
     sections, fence, used = Sections(), None, {}
     for line in markdown.splitlines():
         mark = re.match(r"\s{0,20}(`{3,}|~{3,})", line)
@@ -109,7 +111,8 @@ def passages(markdown):
             sections.heading(len(heading[1]), title, f"bkmrk-{slug(title, used)}")
         else:
             sections.lines.append(line)
-    return cut(sections.close())
+    found = sections.close()
+    return cut(found if 3 * len(found) <= MOST else [("", "", markdown)])  # A heading makes three parts.
 
 
 class Written(HTMLParser):
