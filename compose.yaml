@@ -126,8 +126,9 @@ services:
       ENABLE_MEMORIES: "false"
       ENABLE_COMMUNITY_SHARING: "false"
       DEFAULT_MODEL_METADATA: '{"capabilities": {"file_upload": false, "file_context": false, "vision": false, "web_search": false, "image_generation": false, "code_interpreter": false, "usage": false}}'
-      # The chat page connects to its own address only: an answer or a page cannot send a chat elsewhere.
-      CONTENT_SECURITY_POLICY: "img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'self'"
+      # What the chat page loads and runs comes from its own address or from the page itself: Open WebUI writes scripts and styles there, and
+      # a font of its formulas. This does not stop a page from opening another site.
+      CONTENT_SECURITY_POLICY: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src 'self' blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'self'"
     volumes: ["chat:/app/backend/data", "./chat/custom.css:/app/build/static/custom.css:ro", "./chat/loader.js:/app/build/static/loader.js:ro"]
     labels: *files
     networks: {chat: {aliases: [chat.aeion-core]}}

@@ -116,6 +116,27 @@ left = [name for name, value in settings.items() if name.lower() in features and
 check(f"what is switched off is off{left or ''}", not left and sum(name.lower() in features for name in settings) > 12)
 policy = {rule.split()[0]: rule.split()[1:] for rule in headers["content-security-policy"].split(";")}
 check("the chat page connects to its own address only", policy["connect-src"] == ["'self'"] and policy["form-action"] == ["'self'"])
+OWN = {"'self'", "'none'", "data:", "blob:", "'unsafe-inline'"}  # Open WebUI writes scripts and styles in its page.
+
+
+def loose(policies):
+    """What lets a page load from elsewhere. Each directive is judged, a new one too, and each name comes once: a browser keeps the first."""
+    if len(policies) != 1:
+        return [f"{len(policies)} policies"]
+    rules = [(rule.split()[0].lower(), set(rule.split()[1:])) for rule in policies[0].split(";") if rule.strip()]
+    held = dict(rules)
+    found = [f"{name} comes {count} times" for name, count in Counter(name for name, _ in rules).items() if count > 1]
+    found += [f"{name} is missing" for name in ("default-src", "base-uri") if name not in held]
+    found += ["object-src is not 'none'"] if held.get("object-src") != {"'none'"} else []
+    for name, sources in rules:
+        runs = name.startswith(("default-src", "script-src", "worker-src", "child-src"))  # What is made in the page is no script of it.
+        if extra := sources - (OWN - {"data:", "blob:"} if runs else OWN):
+            found.append(f"{name} holds {' '.join(sorted(extra))}")
+    return found
+
+
+wrong = loose(ask("/")[2].get_all("content-security-policy", []))
+check(f"the chat page loads from its own address only{': ' * bool(wrong)}{', '.join(wrong)}", not wrong)
 
 
 def answer(*said):
