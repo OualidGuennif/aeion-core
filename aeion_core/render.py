@@ -4,9 +4,12 @@ from html import escape
 import re
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
 
 ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]{3,6}\b")
+LONG = 200_000  # Characters. A longer page is shown as plain text: reading the costliest Markdown takes 4 seconds for so many.
+MOST = 20_000  # Parts: the tags of a page, and the texts of its blocks. BookStack takes a few seconds to write so many, and fails at about three times as many.
 LINE = 500  # A title longer than this is cut: no expression here reads a line of a megabyte again and again.
 TAG = re.compile(r"<!--.*?(?:-->|$)|</?([a-zA-Z][\w-]*+)[^<>]*+>", re.S)
 KEPT = {"br", "kbd", "sub", "sup", "details", "summary"}
@@ -109,12 +112,38 @@ def inline(children, link, number):
     return out
 
 
+class Full(Exception):
+    """More than MOST parts."""
+
+
+class Parts(list):
+    def append(self, token):
+        if len(self) >= MOST:
+            raise Full
+        super().append(token)
+
+
+def parsed(text):
+    """The parts of a page, or None when they are more than MOST. Markdown fills a short row up to the width of its header, and writes an
+    address again at each use, so a few letters can make many: the first are counted while they are made, a long address as several."""
+    state = StateCore(text, MARKDOWN, {})
+    state.tokens = Parts()
+    try:
+        MARKDOWN.core.process(state)
+    except Full:
+        return None
+    addresses = sum(len(child.attrs.get("href") or child.attrs.get("src") or "") // 100 for token in state.tokens for child in token.children or ())
+    return state.tokens if len(state.tokens) + addresses <= MOST else None
+
+
 # @req REQ-006
 def render(text, link, number=lambda *_: None, ids=False):
     """The HTML of a page. `link(address, image)` turns an address into the one to use, or None; `number` does it for an ID of a
     specification, given the program named just before it. A heading has the anchor of GitHub, after BookStack's own prefix, or
-    with `ids` the ID it begins with."""
-    tokens, used, inside = MARKDOWN.parse(text), {}, []
+    with `ids` the ID it begins with. A page of more than LONG characters or MOST parts is shown whole, as plain text."""
+    tokens, used, inside = parsed(text) if len(text) <= LONG else None, {}, []
+    if tokens is None:
+        return still(code(text))
     for at, token in enumerate(tokens):
         if token.type == "heading_open":
             title = plain(tokens[at + 1].content)
@@ -136,4 +165,5 @@ def render(text, link, number=lambda *_: None, ids=False):
             if box:
                 before.attrs["class"] = "task-list-item"
                 token.children.insert(0, raw(f'<input type="checkbox" disabled="disabled"{"" if box[1] == " " else ' checked="checked"'}> '))
-    return still(MARKDOWN.renderer.render(tokens, MARKDOWN.options, {}))
+    html = still(MARKDOWN.renderer.render(tokens, MARKDOWN.options, {}))
+    return html if html.count("<") <= MOST else still(code(text))

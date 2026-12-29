@@ -3,6 +3,7 @@
     docker compose run --rm --no-deps -v ./tests:/app/tests:ro core python -m unittest discover -s tests -t ."""
 import ast
 import asyncio
+from html import unescape
 import itertools
 import json
 import logging
@@ -163,6 +164,22 @@ class Passages(unittest.TestCase):
         text = "## A `b` & c\n\nx\n\n## Same\n\ny\n\n## Same\n\nz\n\n## Été 2026!\n\nt\n\n## [A link](x.md) _here_\n\nu"
         self.assertEqual([anchor for _, anchor, _ in search.passages(text)], re.findall(r'<h2 id="([^"]+)"', html(text)))
 
+    def test_a_very_long_page_is_cut_by_its_length_alone(self):
+        few, many = "# a\nb\n" * (render.MOST // 3 - 1), "# a\nb\n" * (render.MOST // 3 + 1)
+        words = ("word " * render.LONG)[:render.LONG - len(few)]
+        self.assertEqual({where for where, *_ in search.passages(few + words)}, {"a"})  # Its headings count, up to this length and this number.
+        for text in (few + words + "!", many):
+            cut = search.passages(text)
+            self.assertEqual({(where, anchor) for where, anchor, _ in cut}, {("", "")})
+            self.assertEqual("".join(body for *_, body in cut), text.rstrip())
+            self.assertLess(len(cut), 1.2 * len(text) / search.PASSAGE_CHARS + 1)
+
+    def test_the_path_of_a_passage_and_the_title_of_a_page_have_a_length(self):
+        """Both are held by each passage of the page."""
+        path, = {where for where, _, body in search.passages("".join(f"{'#' * at} {'x' * 490}\n" for at in range(1, 6)) + "###### Six\nb") if body}
+        page = library.parsed("p", "a.md", f"---\ntitle: {'t' * 5000}\n---\nWords.")
+        self.assertEqual((len(path), len(page.title)), (render.LINE, render.LINE))
+
     def test_a_page_people_wrote_is_cut_by_its_headings_too(self):
         said = '<p id="a">Start.</p><h2 id="bkmrk-tone">Tone <b>here</b></h2><ul><li>One</li><li>Two</li></ul><table><tr><td>a</td><td>b</td></tr></table><h3 id="bkmrk-low">Low</h3><p>End &amp; more.</p>'
         self.assertEqual(search.written(said), [("", "", "Start."), ("Tone here", "bkmrk-tone", "- One\n- Two\na | b"), ("Tone here › Low", "bkmrk-low", "End & more.")])
@@ -212,6 +229,19 @@ class Hostile(unittest.TestCase):
             self.assertIn(f'href="{link}"', said)
         self.assertNotIn("/REQ-007", said)
         self.assertNotIn("/REQ-008", said)
+
+    def test_a_page_with_too_many_parts_is_plain_text(self):
+        """BookStack writes and shows what is Markdown here: its time and its memory follow the number of tags."""
+        def table(rows, row="a|b", columns=2):
+            return "\n".join(["|".join("a" * columns), "|".join("-" * columns), *[row] * rows])
+        full = (render.MOST - 14) // 8  # A row of two cells makes eight parts, and the rest of the table fourteen.
+        for name, most, more in (("rows", table(full), table(full + 1)), ("short rows", table(60, "b", 100), table(70, "b", 100)),
+                                 ("one address", f"[x]: https://a.test/{'x' * 1000}\n\n" + "[x] " * 1900, f"[x]: https://a.test/{'x' * 1000}\n\n" + "[x] " * 2100),
+                                 ("tags in one line", "<sub>" * (render.MOST - 2), "<sub>" * (render.MOST - 1)), ("words", "a b\n" * 50_000, "a b\n" * 50_001)):
+            with self.subTest(name):
+                self.assertNotEqual(html(most), render.still(render.code(most)))
+                self.assertEqual(html(more), render.still(render.code(more)))
+        self.assertEqual(html(table(full)).count("<td>"), 2 * full)
 
     def test_a_long_line_costs_no_time(self):
         """Each of these took seconds, or minutes, when an expression read the line again at each letter."""
@@ -343,6 +373,73 @@ class Files(unittest.TestCase):
         said = subprocess.run([sys.executable, "-c", code, str(root)], capture_output=True, text=True, timeout=60)
         self.assertEqual(said.returncode, 0, said.stderr[-2000:])
         self.assertEqual(json.loads(said.stdout), {f"knowledge/{name}.md": [f"Page {name}", "\nIts words.\n"] for name in files})
+
+    def test_a_long_page_costs_a_bounded_time_and_memory(self):
+        """In a process of its own, with 30 seconds of processor and 250 MB more than it holds once everything is loaded: each shape at the
+        largest size of a file, and at the longest that may still be Markdown."""
+        code = """if True:
+            import resource, time
+            import numpy
+            from aeion_core import library, render, search
+
+            class Meaning:
+                name = "none"
+                def __call__(self, texts):
+                    return numpy.ones((len(texts), 384), numpy.float32)
+            index = search.Index("http://weaviate", "", Meaning())
+            index.held, index.call = {}, lambda *_, **more: []
+            wide = "|".join("a" * 1000) + "\\n" + "|".join("-" * 1000) + "\\n" + "b\\n" * 60 + "\\n"
+            path = "".join("#" * at + " " + chr(0x1F600) * 490 + "\\n" for at in range(1, 6)) + "###### a\\nb\\n" * (render.MOST // 3 - 10)
+            shapes = {"two columns": ("a|b\\n-|-\\n", "a|b\\n"), "one column": ("|a|\\n|-|\\n", "|a\\n"), "list": ("", "- a\\n"), "headings": ("", "# a\\n"), "pictures": ("", "!["),
+                      "empty headings": ("", "#\\n"), "stars": ("", "*a"), "short rows": ("", wide), "one address": ("[a]: https://a.test/" + "x" * 20_000 + "\\n\\n", "[a]"), "sections": (path, "word ")}
+            size = int(open("/proc/self/statm").read().split()[0]) * resource.getpagesize() + 250 * 2**20
+            resource.setrlimit(resource.RLIMIT_AS, (size, size))
+            seconds = int(time.process_time()) + 30
+            resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
+            for name, (first, more) in shapes.items():
+                for length in (library.MAX_PAGE, render.LONG):
+                    text = (first + more * (length // len(more) + 1))[:length]
+                    try:
+                        render.render(text, lambda href, image=False: href)
+                        index.put(name, [search.Passage(name, anchor, chr(0x1F600) * render.LINE, where, body) for where, anchor, body in search.passages(text)])
+                        how = "done"
+                    except MemoryError:
+                        how = "takes too much memory"
+                    print(name, length, how, flush=True)"""
+        said = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+        names = ("two columns", "one column", "list", "headings", "pictures", "empty headings", "stars", "short rows", "one address", "sections")
+        self.assertEqual((said.returncode, said.stdout.splitlines()), (0, [f"{name} {length} done" for name in names for length in (library.MAX_PAGE, render.LONG)]), said.stderr[-2000:])
+
+    def test_a_file_that_is_too_large_is_named_once(self):
+        root = folder(self, {"knowledge/good.md": "# Good", "knowledge/big.md": "# Big", "knowledge/big.png": "PNG"})
+        big, limits = ("big.md", "big.png"), {"big.md": library.MAX_PAGE, "big.png": library.MAX_IMAGE}
+
+        def sized(more):
+            for name in big:
+                os.truncate(root / "shop/knowledge" / name, limits[name] + more)
+
+        def looks(held, times=3):
+            """What the log says of these files in so many looks, and what is shown after them."""
+            with self.assertLogs("aeion-core", "WARNING") as said:
+                logging.getLogger("aeion-core").warning("a line, for assertLogs asks for one")
+                for _ in range(times):
+                    seen = held.now()
+            return sorted(line.split(":", 2)[2] for line in said.output[1:]), len(seen.pages) + len(seen.images)
+        named = [f"shop/knowledge/{name} is left out: it is larger than {limits[name]:,} bytes" for name in big]
+        held = library.Library([root], SPECS)
+        self.assertEqual(looks(held), ([], 3))
+        sized(1)
+        self.assertEqual(looks(held), (named, 1))
+        (root / "shop/knowledge/good.md").write_text("# Another change")
+        self.assertEqual(looks(held), ([], 1))
+        self.assertEqual(looks(library.Library([root], SPECS)), (named, 1))  # After a restart.
+        sized(0)
+        self.assertEqual(looks(held), ([], 3))
+        sized(1)
+        self.assertEqual(looks(held), (named, 1))
+        (root / "shop/knowledge/more.md").write_text("x")
+        os.truncate(root / "shop/knowledge/more.md", library.MAX_PAGE + 1)  # Nothing that is shown changes.
+        self.assertEqual(looks(held), ([f"shop/knowledge/more.md is left out: it is larger than {library.MAX_PAGE:,} bytes"], 1))
 
     def test_each_file_of_a_project_is_read_in_one_place(self):
         """`library.read` refuses a link, a pipe and what is too long. The others here read what comes with the program, or open no file."""
@@ -488,6 +585,27 @@ class Shelves(unittest.TestCase):
         self.assertEqual(self.world.turn(), [("PUT", "pages")])
         self.assertIn("jeudi", self.world.page("Livraison à l'étranger")["html"])
 
+    def test_a_very_long_page_is_shown_as_plain_text(self):
+        start = "## Tone\n\n<script>alert(1)</script> <img src=x onerror=alert(2)> {{@1}} </code></pre> & [x](https://a.test)\n\n"
+        text = start + "word " * ((render.LONG - len(start)) // 5) + "w" * ((render.LONG - len(start)) % 5)
+        self.world.write("knowledge/rules/index.md", f"# Rules\n{text}")
+        self.world.turn()
+        page = self.world.page("Rules")["html"]
+        self.assertIn('<h2 id="bkmrk-tone">Tone</h2>', page)
+        self.assertRegex(page, r"From Git: <code>shop/knowledge/rules/index\.md</code></p>$")
+        others = {name: row["html"] for name, row in self.books.named("pages").items() if name != "Rules"}
+        self.world.write("knowledge/rules/index.md", f"# Rules\n{text}!")
+        self.assertEqual(self.world.turn(), [("PUT", "pages")])
+        page = self.world.page("Rules")["html"]
+        inside, _, last = page.partition("</code></pre>\n")
+        self.assertRegex(last, r'^<p id="bkmrk-git-[0-9a-f]{12}">From Git: <code>shop/knowledge/rules/index\.md</code>\. More than 200,000 characters or 20,000 parts: shown as plain text</p>$')
+        self.assertEqual(re.findall(r"<[^>]*>", inside), ["<pre>", "<code>", "<span>", "</span>"])  # The last two keep {{@1}} as words.
+        self.assertNotIn("{{@", page)
+        self.assertEqual(unescape(re.sub(r"<[^>]*>", "", inside)), f"{text}!")
+        self.assertEqual({name: row["html"] for name, row in self.books.named("pages").items() if name != "Rules"}, others)
+        self.assertIn('<a href="/docs/books/rules/page/rules#bkmrk-tone">the rules</a>', others["Refunds"])
+        self.assertEqual(self.world.turn(), [])
+
     def test_the_name_of_a_file_puts_no_other_page_in_it(self):
         self.world.write("knowledge/{{@12}}.md", "# Twelve\n")
         self.world.turn()
@@ -617,6 +735,30 @@ class Shelves(unittest.TestCase):
         with self.assertLogs("aeion-core", "WARNING"):
             world.turn()
         self.assertIn("mardi", world.page("Livraison à l'étranger")["html"])
+
+    def test_a_page_bookstack_is_slow_to_write_costs_no_other(self):
+        """One such page is left for the next turn. With two, BookStack itself does not answer, and the turn ends."""
+        for slow, reason in ((b"cancelled refund", None), (b"", httpx.ReadTimeout), (b"cancelled refund", httpx.ConnectError)):
+            world, asked = World(self), []
+            whole = world.bookstack.reply
+
+            def late(request, slow=slow, reason=reason, asked=asked, whole=whole):
+                if request.method == "PUT" and "/pages/" in request.url.path and slow in request.content:
+                    asked.append(request)
+                    raise (reason or httpx.ReadTimeout)("late")
+                return whole(request)
+            world.shelves.api.http = httpx.Client(base_url="http://bookstack/api/", transport=httpx.MockTransport(late))
+            with self.subTest(slow=slow, reason=reason), self.assertLogs("aeion-core", "WARNING") as said:
+                if reason:
+                    with self.assertRaises(reason):
+                        world.turn()
+                    logging.getLogger("aeion-core").warning("a line, for assertLogs asks for one")
+                else:
+                    world.turn()
+                    self.assertIn("mardi", world.page("Livraison à l'étranger")["html"])
+                    self.assertTrue(world.index.search("jour colis partent"))
+                    self.assertIn("shop/knowledge/refunds.md not written in BookStack: late", "\n".join(said.output))
+                self.assertEqual(len(asked), 2 if reason is httpx.ReadTimeout else 1)
 
     def test_a_list_that_is_not_whole_removes_nothing(self):
         whole = self.books.reply

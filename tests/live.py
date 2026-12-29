@@ -67,7 +67,9 @@ def check(what, right):
 def soon(what, seen):
     begin = time.monotonic()
     while not seen():
-        assert time.monotonic() - begin < PROMISE, what
+        if time.monotonic() - begin >= PROMISE:
+            print(docker("compose", "logs", "--no-log-prefix", "--tail", "30", "core").stdout, flush=True)
+            raise AssertionError(what)
         time.sleep(1)
     print(f"ok  {what}, after {time.monotonic() - begin:.0f} s", flush=True)
 
@@ -213,6 +215,29 @@ try:
     soon("after a restart", ready)
     last = [line for line in docker("compose", "logs", "--no-log-prefix", "--tail", "20", "core").stdout.splitlines() if "up to date" in line][-1:]
     check(f"nothing is written twice: {last}", last and " 0 pages changed" in last[0] and "failed" not in last[0])
+
+    # Just under the most parts of a page that is Markdown, in the shapes that cost BookStack the most time, the most memory, and in a table.
+    def memory(name):
+        said = docker("compose", "exec", "-T", "core", "cat", f"/sys/fs/cgroup/memory.{name}").stdout.strip()
+        return f"{int(said) / 1e6:.0f} MB" if said.isdigit() else said or "unknown"
+
+    def started():
+        return docker("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}}", *docker("compose", "ps", "-q", "core").stdout.split()).stdout
+    begun, held = started(), memory("current")
+    for shape, text, tag, count in (("quotes", (">" * 18 + "word\n\n") * 512, "<blockquote", 512 * 18), ("code", "`a` " * 9_990, "<code>a</code>", 9_990), ("table", "a|b\n-|-\n" + "a|b\n" * 2_498, "</td>", 4_996)):
+        write(f"{shape}.md", text)
+        soon(f"the largest page of {shape} is shown whole", lambda: shown(f"{shape}.md").count(tag) >= count)
+        begin = time.monotonic()
+        shown(f"{shape}.md")
+        took = time.monotonic() - begin
+        wrote = [line for line in docker("compose", "logs", "--no-log-prefix", "--tail", "20", "core").stdout.splitlines() if "up to date" in line][-1:]
+        check(f"BookStack shows it in {took:.1f} s: {wrote}", took < 10)
+    write("long.md", "a|b\n-|-\n" + "a|b\n" * 49_998)
+    soon("a page of 200,000 characters is there as plain text", lambda: "20,000 parts: shown as plain text" in (page := shown("long.md")) and page.count("a|b") >= 49_999)
+    soon("the search finds it", lambda: "a|b\na|b" in found("long a|b a|b a|b"))
+    print(f"    memory of Core: {held} before these pages, {memory('peak')} at its highest", flush=True)
+    events = dict(line.split() for line in memory("events").splitlines())
+    check(f"Core goes on through them: {events}", begun and started() == begun and events["oom_kill"] == "0")
 finally:
     shutil.rmtree(FOLDER, ignore_errors=True)
     if book:

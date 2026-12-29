@@ -16,7 +16,7 @@ import time
 import httpx
 
 from .library import GONE, MAX_IMAGE, Folder, Page, read, within
-from .render import render, still
+from .render import LONG, MOST, code, render, still
 from .search import SPECS
 from .specs import book as book_of
 
@@ -202,7 +202,7 @@ class Shelves:
     def write(self, view):
         """Make BookStack equal to this view. (addresses, the rows of people's pages, how many things failed)"""
         wanted, (ours, people, lost) = plan(view), self.held()
-        failed, self.wanted, self.done, self.total = 0, wanted, 0, len(wanted)
+        failed, late, self.wanted, self.done, self.total = 0, False, wanted, 0, len(wanted)
         self.renamed(wanted, ours, view.closed)
         for want in wanted:
             try:
@@ -216,8 +216,10 @@ class Shelves:
             try:
                 if want.kind == "pages" and want.key in ours["pages"]:
                     self.fill(want, ours, addresses)
-            except httpx.HTTPStatusError as error:  # This page alone: the next turn tries again.
-                failed += 1
+            except (httpx.HTTPStatusError, httpx.ReadTimeout) as error:  # This page alone: the next turn tries again.
+                if late and isinstance(error, httpx.ReadTimeout):  # Two pages in one turn: it is BookStack that does not answer.
+                    raise
+                late, failed = late or isinstance(error, httpx.ReadTimeout), failed + 1
                 log.warning("%s not written in BookStack: %s", want.key, error)
             self.done += 1
         self.arrange(wanted, ours)
@@ -269,10 +271,11 @@ class Shelves:
             html = render(want.text, lambda href, image=False: None, addresses.number(program), ids=not want.key.endswith("/overview"))
             origin = f"From the specification of {program}"
         stale = f". To check again since {page.stale}" if page and re.fullmatch(r"\d{4}-\d\d-\d\d", page.stale) and page.stale < time.strftime("%Y-%m-%d") else ""
-        version = hashlib.sha256(f"1 {want.name} {want.tags} {origin}{stale} {html}".encode()).hexdigest()[:12]
+        plain = f". More than {LONG:,} characters or {MOST:,} parts: shown as plain text" if html == still(code(page.text if page else want.text)) else ""
+        version = hashlib.sha256(f"1 {want.name} {want.tags} {origin}{stale}{plain} {html}".encode()).hexdigest()[:12]
         held = ours["pages"][want.key]
         if held["version"] != version:
-            row = self.api.call("PUT", f"pages/{held['id']}", json=self.body(want) | {"html": f'{html}<p id="bkmrk-git-{version}">{origin}{stale}</p>'})
+            row = self.api.call("PUT", f"pages/{held['id']}", json=self.body(want) | {"html": f'{html}<p id="bkmrk-git-{version}">{origin}{stale}{plain}</p>'})
             ours["pages"][want.key] = self.keep(row, "pages", want.key)
 
     def photograph(self, view, ours):

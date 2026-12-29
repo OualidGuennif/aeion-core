@@ -84,9 +84,10 @@ def within(key, place):
 
 
 def listing(project, base):
-    """({path in the project: (size, date)} of the pages and images below `base`, {each folder that cannot be read}). Left out: symbolic
-    links, hidden files, _models to copy, names that are not UTF-8, and what lies deeper than any person files a page."""
-    found, closed = {}, set()
+    """({path in the project: (size, date)} of the pages and images below `base`, {path: its limit} of those that are too large, {each
+    folder that cannot be read}). Left out: symbolic links, hidden files, _models to copy, names that are not UTF-8, and what lies
+    deeper than any person files a page."""
+    found, large, closed = {}, {}, set()
 
     def refused(error):
         if not isinstance(error, FileNotFoundError):  # Such a one is gone since its parent was listed.
@@ -104,9 +105,13 @@ def listing(project, base):
                 about = os.lstat(path)
             except OSError:  # Gone since it was listed.
                 continue
-            if stat.S_ISREG(about.st_mode) and about.st_size <= (MAX_PAGE if kind == ".md" else MAX_IMAGE):
-                found[os.path.relpath(path, project)] = (about.st_size, about.st_mtime_ns)
-    return found, closed
+            if stat.S_ISREG(about.st_mode):
+                file, limit = os.path.relpath(path, project), MAX_PAGE if kind == ".md" else MAX_IMAGE
+                if about.st_size <= limit:
+                    found[file] = (about.st_size, about.st_mtime_ns)
+                else:
+                    large[file] = limit
+    return found, large, closed
 
 
 def named(file):
@@ -146,7 +151,7 @@ def parsed(project, file, whole):
             log.warning("%s/%s: its front matter cannot be read: %s", project, file, type(error).__name__)
     first, _, rest = text.lstrip("\n").partition("\n")
     title = plain(first[2:LINE].strip().rstrip("#")) if first.startswith("# ") else ""
-    return Page(project=project, file=file, whole=whole, text=rest if title else text.lstrip("\n"), title=title or said.get("title") or named(file),
+    return Page(project=project, file=file, whole=whole, text=rest if title else text.lstrip("\n"), title=title or said.get("title", "")[:LINE] or named(file),
                 description=said.get("description", ""), kind=said.get("type", ""), status=said.get("status", ""), stale=said.get("stale_after", "")[:10])
 
 
@@ -216,6 +221,7 @@ class Project:
     images: dict
     folder: Folder
     closed: set
+    large: dict
 
 
 class Library:
@@ -284,10 +290,13 @@ class Library:
     def project(self, name, folder):
         """This project as it is now: the object of last time when nothing changed. What cannot be read now stays as it was."""
         base, last = self.base(name, folder), self.held.get(name)
-        (state, closed), bound = listing(folder, base), self.program(folder)
+        (state, large, closed), bound = listing(folder, base), self.program(folder)
         if "." in closed:
             raise PermissionError("its folder is closed")
+        for file in large.keys() - (last.large if last else {}).keys():
+            log.warning("%s/%s is left out: it is larger than %s bytes", name, file, f"{large[file]:,}")
         if last:
+            last.large = large  # Each is said once, also when nothing else changed.
             state |= {file: about for file, about in last.state.items() if any(within(file, place) for place in closed)}
             closed |= {file for file in last.closed if file in state and not opens(folder / file)}
             if (state, bound, closed) == (last.state, last.bound, last.closed):
@@ -307,7 +316,7 @@ class Library:
                         closed.add(file)
                         if last and file in last.pages:
                             pages[file] = last.pages[file]
-        return Project(state, bound, pages, images, tree(base, name, pages), closed)
+        return Project(state, bound, pages, images, tree(base, name, pages), closed, large)
 
     def program(self, folder):
         """The program whose specification this project holds: its IDs are the ones its pages name."""
