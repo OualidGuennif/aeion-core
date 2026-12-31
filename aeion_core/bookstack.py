@@ -262,16 +262,22 @@ class Shelves:
 
     def fill(self, want, ours, addresses):
         """The text of a page, when it is another one than BookStack holds."""
-        page = want.page
+        page, text = want.page, want.page.text if want.page else want.text
+        why = f"More than {LONG:,} characters or {MOST:,} parts"
         if page:
-            html = render(page.text, addresses.links(page), addresses.number(addresses.view.bound.get(page.project)))
+            how = addresses.links(page), addresses.number(addresses.view.bound.get(page.project))
             origin = still(f"From Git: <code>{escape(page.key, quote=False)}</code>")
         else:
             program = want.key.removeprefix(SPECS).partition("/")[0]
-            html = render(want.text, lambda href, image=False: None, addresses.number(program), ids=not want.key.endswith("/overview"))
+            how = lambda href, image=False: None, addresses.number(program), not want.key.endswith("/overview")
             origin = f"From the specification of {program}"
+        try:
+            html = render(text, *how)
+        except Exception as error:  # Nothing here asks a tool: it is this page alone.
+            log.warning("%s is shown as plain text: %s: %s", want.key, type(error).__name__, str(error)[:200])
+            html, why = still(code(text)), "Its Markdown cannot be laid out"
         stale = f". To check again since {page.stale}" if page and re.fullmatch(r"\d{4}-\d\d-\d\d", page.stale) and page.stale < time.strftime("%Y-%m-%d") else ""
-        plain = f". More than {LONG:,} characters or {MOST:,} parts: shown as plain text" if html == still(code(page.text if page else want.text)) else ""
+        plain = f". {why}: shown as plain text" if html == still(code(text)) else ""
         version = hashlib.sha256(f"1 {want.name} {want.tags} {origin}{stale}{plain} {html}".encode()).hexdigest()[:12]
         held = ours["pages"][want.key]
         if held["version"] != version:

@@ -190,7 +190,7 @@ try:
     soon("a renamed file keeps its page and its address", lambda: listed().get("live-test/beacon.md") == before)
     os.symlink("/etc/passwd", FOLDER / "passwd.md")
     keeper = re.search(r'page-id="(\d+)"', ask(f"{book}/page/the-keeper")[1])[1]
-    write("last.md", f"# Last\n\nThe last page. {{{{<!-- -->@{keeper}}}}} {{{{@{keeper}}}}}\n")
+    write("last.md", f"# Last\n\nThe last page. {{{{<!-- -->@{keeper}}}}} {{{{@{keeper}}}}}\n\n>\n")
     soon("another page comes", lambda: "The last page" in shown("last.md"))
     check("a page of Git shows its own words and no other page", "Zebulon" not in shown("last.md"))
     # An address that climbs out of /library is one of the chat, whose front page answers.

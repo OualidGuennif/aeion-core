@@ -28,7 +28,7 @@ import httpx
 from markdown_it import MarkdownIt
 import numpy
 
-from aeion_core import answer, app, bookstack, library, render, search
+from aeion_core import answer, app, bookstack, follow, library, render, search
 from aeion_core.follow import Follower
 from aeion_core.search import Passage
 from aeion_core.signin import SignIn
@@ -120,6 +120,15 @@ class World:
 
 def html(text, link=lambda href, image=False: href, number=lambda *_: None):
     return render.render(text, link, number)
+
+
+def failing(whole, word):
+    """This function, which fails for a text that holds this word."""
+    def read(text, *more):
+        if word in text:
+            raise IndexError("a part")
+        return whole(text, *more)
+    return read
 
 
 def model(*pieces):
@@ -242,6 +251,21 @@ class Hostile(unittest.TestCase):
                 self.assertNotEqual(html(most), render.still(render.code(most)))
                 self.assertEqual(html(more), render.still(render.code(more)))
         self.assertEqual(html(table(full)).count("<td>"), 2 * full)
+
+    def test_every_short_page_is_laid_out_and_cut(self):
+        """Each sequence of one or two of these lines, and of three of the first ones, with and without a last line break."""
+        lines = [">", "> a", "> [!NOTE]", "- ", "- [ ] ", "# ", "===", "```", "a|b", "-|-", "", "a",
+                 "> ", ">>", "> # a", "> [!NOTE] a", "> - a", "> ```", "- a", "- > ", "- [x] a", "1. ", "1. a", "    a", "# a", "## [!NOTE]", "---", "~~~", "|", "<!--", "-->", "<div>", "</div>",
+                 "![", "![a](b)", "[a]: b", "[a]", "[a](", "`", "**", "REQ-001", "https://a.test", "{{@1}}", "\\", "&#0;", "\t"]
+        for page in itertools.chain(*(itertools.product(some, repeat=size) for size, some in ((1, lines), (2, lines), (3, lines[:12])))):
+            for text in ("\n".join(page), "\n".join(page) + "\n"):
+                try:
+                    html(text)
+                    render.render(text, lambda href, image=False: None, ids=True)
+                    search.passages(text)
+                except Exception as error:
+                    error.add_note(f"the page {text!r}")
+                    raise
 
     def test_a_long_line_costs_no_time(self):
         """Each of these took seconds, or minutes, when an expression read the line again at each letter."""
@@ -760,6 +784,34 @@ class Shelves(unittest.TestCase):
                     self.assertIn("shop/knowledge/refunds.md not written in BookStack: late", "\n".join(said.output))
                 self.assertEqual(len(asked), 2 if reason is httpx.ReadTimeout else 1)
 
+    def test_a_front_matter_utf8_cannot_write_costs_no_other(self):
+        fields = ("title", "description", "type", "status", "stale_after")
+        for name, said in (*((field, f'{field}: "\\ud800"') for field in fields), ("all", "\n".join(f'{field}: "a \\udfff"' for field in fields))):
+            for file in ("knowledge/a.md", "knowledge/a/index.md"):
+                with self.subTest(name, file=file):
+                    world = World(self, SHOP | {file: f"---\n{said}\n---\nIts pelican.\n"})
+                    world.turn()
+                    self.assertIn("mardi", world.page("Livraison à l'étranger")["html"])
+                    self.assertEqual([world.index.search(asked)[0].source for asked in ("jour colis partent", "pelican")], ["shop/knowledge/accents.md", f"shop/{file}"])
+                    listed = world.http().get("/library/list")
+                    self.assertEqual(listed.status_code, 200)
+                    self.assertIn(f"http://127.0.0.1:8700/library/page/shop/{file}", [one["page"] for one in listed.json()["pages"]])
+
+    def test_a_page_that_cannot_be_laid_out_is_plain_text_and_costs_no_other(self):
+        world = World(self)
+        with mock.patch.object(bookstack, "render", failing(render.render, "cancelled refund")), self.assertLogs("aeion-core", "WARNING") as said:
+            world.turn()
+            page = world.page("Refunds")["html"]
+            self.assertEqual(world.turn(), [])
+        self.assertIn("shop/knowledge/refunds.md is shown as plain text: IndexError", "\n".join(said.output))
+        text = world.library.last().pages["shop/knowledge/refunds.md"].text
+        self.assertTrue(page.startswith(render.still(render.code(text))))
+        self.assertRegex(page, r"</code>\. To check again since 2020-01-02\. Its Markdown cannot be laid out: shown as plain text</p>$")
+        self.assertIn("mardi", world.page("Livraison à l'étranger")["html"])
+        self.assertEqual(world.index.search("jour colis partent")[0].source, "shop/knowledge/accents.md")
+        self.assertEqual(world.turn(), [("PUT", "pages")])
+        self.assertIn('<h2 id="bkmrk-cancel">Cancel</h2>', world.page("Refunds")["html"])
+
     def test_a_list_that_is_not_whole_removes_nothing(self):
         whole = self.books.reply
 
@@ -800,6 +852,51 @@ class Searching(unittest.TestCase):
         self.world.bookstack.remove("pages", page["id"])
         self.world.turn()
         self.assertNotIn("pelican", " ".join(one.text for one in self.world.index.search("thanks pelican")))
+
+    def test_a_page_that_cannot_be_cut_by_its_headings_is_cut_by_its_length(self):
+        """A page of Git, and one that people wrote."""
+        long = "A pelican. " * 300
+        for name in ("passages", "written"):
+            with self.subTest(name), mock.patch.object(follow, name, failing(getattr(follow, name), "pelican")), self.assertLogs("aeion-core", "WARNING") as said:
+                world, source = World(self, SHOP | ({"knowledge/ours.md": long} if name == "passages" else {})), "shop/knowledge/ours.md"
+                if name == "written":
+                    source = f"written:{world.bookstack.add('pages', {'name': 'Ours', 'book_id': 1, 'html': long})['id']}"
+                world.bookstack.add("pages", {"name": "Next", "book_id": 1, "html": "<p>We thank every walrus.</p>"})
+                world.turn()
+                self.assertIn(f"{source} is searched as plain text: IndexError", "\n".join(said.output))
+                held = sorted((row["properties"]["part"], row["properties"]["body"]) for row in world.weaviate.rows.values() if row["properties"]["source"] == source)
+                self.assertTrue("".join(body for _, body in held).endswith(long))
+                self.assertLessEqual(max(len(body) for _, body in held), search.PASSAGE_CHARS)
+                self.assertEqual([world.index.search(asked)[0].title for asked in ("pelican", "jour colis partent", "thank walrus")],
+                                 ["Ours", "Livraison à l'étranger", "Next"])
+
+    def test_a_page_weaviate_refuses_costs_no_other(self):
+        """One passage of it is refused: the page waits, also through a restart, and what was held of it stays."""
+        for file in ("knowledge/refunds.md", "knowledge/a.md"):  # One that is held, and a new one.
+            with self.subTest(file):
+                self.world.write(file, "# Zoo\n\nIt opens early.\n\n## Birds\n\nA pelican.\n")
+                self.world.write("knowledge/accents.md", f"# Lighthouse\n\nThe keeper is Amina, says {file}.\n")
+                self.world.weaviate.refusing = lambda one: "pelican" in one["properties"]["body"]
+                for again in range(2):
+                    with self.assertLogs("aeion-core") as said:
+                        self.world.start().turn()
+                    self.assertIn(f"shop/{file} not written in the search: Weaviate refused a passage", "\n".join(said.output))
+                    self.assertRegex(said.output[-1], f"{1 - again} pages changed, 1 failed$")
+                    self.assertIn(file, self.world.index.search("who is the keeper of the lighthouse")[0].text)
+                    self.assertEqual("A cancelled refund keeps its key." in [one.text for one in self.world.index.search("cancelled refund keeps")], file == "knowledge/refunds.md")
+                self.world.weaviate.refusing = None
+                self.world.turn()
+                self.assertEqual(self.world.index.search("pelican")[0].source, f"shop/{file}")
+                self.assertNotIn("A cancelled refund keeps its key.", [one.text for one in self.world.index.search("cancelled refund keeps")])
+
+    def test_a_page_people_wrote_that_weaviate_refuses_stays_as_it_was(self):
+        page = self.world.bookstack.add("pages", {"name": "Ours", "book_id": 1, "html": "<p>We thank every walrus.</p>"})
+        self.world.turn()
+        self.world.bookstack.change("pages", page["id"], {"html": "<p>We thank every pelican.</p>"})
+        self.world.weaviate.refusing = lambda one: "pelican" in one["properties"]["body"]
+        with self.assertLogs("aeion-core", "WARNING"):
+            self.world.turn()
+        self.assertEqual(self.world.index.search("thank walrus")[0].text, "We thank every walrus.")
 
     def test_what_is_there_is_not_computed_again(self):
         self.world.start()

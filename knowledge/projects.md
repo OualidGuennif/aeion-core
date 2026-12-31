@@ -54,8 +54,8 @@ You can also write pages here, in a book of your own. The chat finds them within
 The lines between the two `---` are read up to 10,000 characters and without YAML aliases. Otherwise the page is shown without them.
 
 A page longer than 200,000 characters is shown and searched as plain text, and its last line says so. So is a page of more than 20,000 parts,
-which BookStack could not write: a table of two columns has so many at 2,500 rows. A page above 1 MB, or an image above 10 MB, is left out,
-and the log of Core names it.
+which BookStack could not write: a table of two columns has so many at 2,500 rows. A page that cannot be laid out is
+shown as plain text too. A page above 1 MB, or an image above 10 MB, is left out, and the log of Core names it.
 
 A project is a shelf, a folder is a book, and a folder inside it is a chapter. They follow the links of each `index.md`, then the alphabet.
 
