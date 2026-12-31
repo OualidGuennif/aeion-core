@@ -226,7 +226,7 @@ class Index:
         return self.held
 
     def put(self, source, found):
-        """Hold these passages of this source and no other. True when something had to be written."""
+        """Hold these passages of this source and no other. True when something had to be written. ValueError when one is refused."""
         stamp = hashlib.sha256(json.dumps([(one.link, one.meant) for one in found]).encode()).hexdigest()[:16]
         if self.open().get(source) == stamp:
             return False
@@ -234,9 +234,8 @@ class Index:
         rows = [{"class": self.name, "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source} {stamp} {part}")), "vector": vector.tolist(),
                  "properties": {"source": source, "stamp": stamp, "part": part, "link": one.link, "title": one.title, "heading": one.heading, "body": one.text}}
                 for part, (one, vector) in enumerate(zip(found, vectors))]
-        rows.reverse()
-        for start in range(0, len(rows), 100):
-            for one in self.call("POST", "batch/objects", json={"objects": rows[start:start + 100]}):
+        for some in filter(None, [*(rows[at:at + 100] for at in range(1, len(rows), 100)), rows[:1]]):  # The first alone, once the others are taken.
+            for one in self.call("POST", "batch/objects", json={"objects": some}):
                 if wrong := one.get("result", {}).get("errors"):
                     raise ValueError(f"Weaviate refused a passage: {json.dumps(wrong)[:200]}")
         self.drop(source, stamp)

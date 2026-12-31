@@ -131,12 +131,12 @@ class NoAlias(yaml.SafeLoader):
 
 
 def front(text):
-    """{field: words} of a front matter. It is anybody's YAML: whatever it breaks, the page stays."""
+    """{field: words} of a front matter. It is anybody's YAML: whatever it breaks, the page stays, and what UTF-8 cannot write is a ?."""
     if len(text) > MAX_FRONT:
         raise ValueError(f"longer than {MAX_FRONT} characters")
     said = yaml.load(text, NoAlias)
     said = said if isinstance(said, dict) else {}
-    return {name: str(said[name]) for name in ("title", "description", "type", "status", "stale_after")
+    return {name: str(said[name]).encode("utf-8", "replace").decode() for name in ("title", "description", "type", "status", "stale_after")
             if isinstance(said.get(name), (str, int, float)) or hasattr(said.get(name), "isoformat")}
 
 

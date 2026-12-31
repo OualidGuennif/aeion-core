@@ -149,7 +149,7 @@ def render(text, link, number=lambda *_: None, ids=False):
             title = plain(tokens[at + 1].content)
             token.attrs["id"] = f"bkmrk-{slug(title.split(' ')[0] if ids else title, used)}"
         elif token.type == "blockquote_open":
-            callout = tokens[at + 2].type == "inline" and CALLOUT.match(tokens[at + 2].content)
+            callout = tokens[at + 1].type == "paragraph_open" and CALLOUT.match(tokens[at + 2].content)
             inside.append(bool(callout))
             if callout:
                 token.tag, token.attrs["class"] = "div", f"callout {CALLOUTS[callout[1]]}"

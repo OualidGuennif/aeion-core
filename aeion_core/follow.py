@@ -5,11 +5,20 @@ import time
 
 import httpx
 
-from .search import SPECS, WRITTEN, Passage, cut, passages, written
+from .search import PASSAGE_CHARS, SPECS, WRITTEN, Passage, cut, passages, written
 from .specs import about
 
 log = logging.getLogger("aeion-core")
 LOOK, AGAIN, RETRY = 10, 60, 5  # Seconds between two looks at the folders, at BookStack, and after a tool that was away.
+
+
+def sections(source, read, text):
+    """What `read` finds in the text of a page, or this text cut by its length alone when it fails: the other pages go on."""
+    try:
+        return read(text)
+    except Exception as error:  # Nothing here asks a tool: it is this page alone.
+        log.warning("%s is searched as plain text: %s: %s", source, type(error).__name__, str(error)[:200])
+        return [("", "", text[at:at + PASSAGE_CHARS]) for at in range(0, len(text), PASSAGE_CHARS)]
 
 
 def of_pages(view, addresses):
@@ -17,7 +26,7 @@ def of_pages(view, addresses):
     It ends with an empty line, for the text before the first heading has the same address."""
     for key, page in view.pages.items():
         if link := addresses.page(key):
-            found = [Passage(key, f"{link}#{anchor}" if anchor else link, page.title, where, text) for where, anchor, text in passages(page.text)]
+            found = [Passage(key, f"{link}#{anchor}" if anchor else link, page.title, where, text) for where, anchor, text in sections(key, passages, page.text)]
             yield key, [Passage(key, link, page.title, "", f"{page.description or page.title}\n\n")] * bool(page.description or not found) + found
 
 
@@ -78,8 +87,12 @@ class Follower(threading.Thread):
         self.indexed, sources = 0, {*view.pages, *(want.key for want in self.shelves.wanted if want.kind == "pages"), *self.addresses.held["pages"]}
         for part in (of_pages(view, self.addresses), of_programs(view, self.addresses), self.of_people(people)):
             for source, found in part:
-                changed += self.index.put(source, found)
                 sources.add(source)
+                try:
+                    changed += self.index.put(source, found)
+                except ValueError as error:  # This page alone: what the index holds of it stays, and the next turn tries again.
+                    failed += 1
+                    log.warning("%s not written in the search: %s", source, str(error)[:200])
                 self.indexed += 1
         self.index.keep(sources)
         if not self.whole or changed:
@@ -98,7 +111,7 @@ class Follower(threading.Thread):
                     html = self.shelves.api.call("GET", f"pages/{row['id']}")["html"]
                 except httpx.HTTPStatusError:  # Gone since it was listed, or closed to this account.
                     continue
-                held[source] = row["updated_at"], [Passage(source, f"{link}#{anchor}" if anchor else link, row["name"], where, text) for where, anchor, text in written(html)]
+                held[source] = row["updated_at"], [Passage(source, f"{link}#{anchor}" if anchor else link, row["name"], where, text) for where, anchor, text in sections(source, written, html)]
         self.theirs = held
         for source, (_, found) in held.items():
             yield source, found

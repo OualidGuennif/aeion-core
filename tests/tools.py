@@ -81,7 +81,7 @@ class BookStack:
 
 class Weaviate:
     def __init__(self):
-        self.classes, self.rows, self.away = {}, {}, False
+        self.classes, self.rows, self.away, self.refusing = {}, {}, False, None
         self.http = httpx.Client(base_url="http://weaviate/v1/", transport=httpx.MockTransport(self.reply))
 
     def reply(self, request):
@@ -100,8 +100,9 @@ class Weaviate:
             held = sorted((one for one in self.rows.values() if one["class"] == asked["class"] and one["id"] > asked.get("after", "")), key=lambda one: one["id"])
             return httpx.Response(200, json={"objects": held[:int(asked["limit"])]})
         if path == "batch/objects" and writes:
-            self.rows |= {one["id"]: one for one in body["objects"]}
-            return httpx.Response(200, json=[{"result": {}} for _ in body["objects"]])
+            refused = [bool(self.refusing and self.refusing(one)) for one in body["objects"]]  # One by one: the others of the same request are kept.
+            self.rows |= {one["id"]: one for one, no in zip(body["objects"], refused) if not no}
+            return httpx.Response(200, json=[{"result": {"errors": {"error": [{"message": "refused"}]}} if no else {}} for no in refused])
         if path == "batch/objects":
             source, stamp = (one["valueText"] for one in body["match"]["where"]["operands"])
             self.rows = {name: one for name, one in self.rows.items() if one["properties"]["source"] != source or one["properties"]["stamp"] == stamp}
