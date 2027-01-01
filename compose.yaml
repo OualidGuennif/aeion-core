@@ -102,7 +102,8 @@ services:
       ENABLE_PERSISTENT_CONFIG: "false"
       OFFLINE_MODE: "true"
       ENABLE_VERSION_UPDATE_CHECK: "false"
-      # An answer opens no page of its own, and what is shown in a frame runs no script.
+      # An answer opens no page of its own, and the preview of its HTML runs no script.
+      IFRAME_CSP: "script-src 'none'"
       DEFAULT_INTERFACE_SETTINGS: >-
         {"showChangelog": false, "showUpdateToast": false, "detectArtifacts": false, "iframeSandboxAllowScripts": false,
         "iframeSandboxAllowSameOrigin": false, "iframeSandboxAllowForms": false, "iframeSandboxAllowDownloads": false}
