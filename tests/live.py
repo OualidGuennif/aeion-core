@@ -113,9 +113,11 @@ person = json.loads(ask("/api/v1/auths/signin", {"email": "", "password": ""}, {
 check("a name somebody gives himself is dropped", (person["email"], person["role"]) == ("admin@localhost", "admin"))
 token = {"authorization": f"Bearer {person['token']}"}
 status, text, headers = ask("/api/config", headers=token)
-features = json.loads(text)["features"]
+config = json.loads(text)
+features = config["features"]
 left = [name for name, value in settings.items() if name.lower() in features and features[name.lower()] is not (value == '"true"')]
 check(f"what is switched off is off{left or ''}", not left and sum(name.lower() in features for name in settings) > 12)
+check("the chat page lets the preview of an answer run no script", config["ui"]["iframe_csp"] == "script-src 'none'")
 policy = {rule.split()[0]: rule.split()[1:] for rule in headers["content-security-policy"].split(";")}
 check("the chat page connects to its own address only", policy["connect-src"] == ["'self'"] and policy["form-action"] == ["'self'"])
 OWN = {"'self'", "'none'", "data:", "blob:", "'unsafe-inline'"}  # Open WebUI writes scripts and styles in its page.
