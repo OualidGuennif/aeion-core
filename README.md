@@ -93,5 +93,12 @@ python3 tests/live.py          # what runs, seen from outside
 ./aeion new demo && python3 tests/questions.py          # the search
 ```
 
+Two unit tests need the search model, which the image holds. Outside the image they are skipped, unless a folder is named that has the two
+files the [`Dockerfile`](Dockerfile) puts in `model/`, with the same checksums:
+
+```bash
+AEION_CORE_MODEL_DIR=FOLDER python -m unittest tests.test_core.RealModel
+```
+
 [MIT license](LICENSE). The search model and Mermaid are under MIT, Barlow and IBM Plex Mono under the Open Font License. Open WebUI, BookStack,
 MariaDB, Weaviate and Caddy are their own images, unchanged, each under its own license. The one of Open WebUI asks to keep its name visible.

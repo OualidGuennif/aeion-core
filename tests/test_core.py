@@ -3,6 +3,7 @@
     docker compose run --rm --no-deps -v ./tests:/app/tests:ro core python -m unittest discover -s tests -t ."""
 import ast
 import asyncio
+import hashlib
 from html import unescape
 import itertools
 import json
@@ -1084,8 +1085,22 @@ class Searching(unittest.TestCase):
         with self.assertLogs("aeion-core", "WARNING"), self.assertRaises(search.SearchFailed):
             self.world.index.search("refund")
 
+
+class RealModel(unittest.TestCase):
+    """The model of the search, which the image holds. A clone has the Dockerfile instead: there, somebody names a folder with the same files."""
+
+    def setUp(self):
+        self.folder, recipe = Path(app.__file__).parents[1] / "model", Path(__file__).resolve().parents[1] / "Dockerfile"
+        if recipe.exists():  # It is not in the image, so nothing is skipped there.
+            if not (named := os.environ.get("AEION_CORE_MODEL_DIR")):
+                self.skipTest("the image holds the model. With its two files in FOLDER: AEION_CORE_MODEL_DIR=FOLDER python -m unittest tests.test_core.RealModel")
+            self.folder = Path(named)
+            sums = {name: known for known, name in re.findall(r"^ADD .*--checksum=sha256:(\w+) \$MODEL/\S*?([\w.]+) model/$", recipe.read_text(), re.M)}
+            for name in ("model.onnx", "tokenizer.json"):
+                self.assertEqual(hashlib.sha256((self.folder / name).read_bytes()).hexdigest(), sums[name], name)
+
     def test_the_real_model_reads_two_languages(self):
-        meaning = search.Meaning(Path(app.__file__).parents[1] / "model")
+        meaning = search.Meaning(self.folder)
         near = meaning(["What happens to the key of a refund that was cancelled?", "Que devient la clé d'un remboursement annulé ?"]) @ meaning(
             ["A cancelled refund keeps its key.", "Les colis partent le mardi.", "The lighthouse opens at noon."]).T
         self.assertEqual(near.argmax(1).tolist(), [0, 0])
@@ -1093,7 +1108,7 @@ class Searching(unittest.TestCase):
 
     def test_the_model_reports_to_nobody(self):
         """onnxruntime tells its maker how it is used, unless it is told not to before it is loaded."""
-        said = subprocess.run([sys.executable, "-c", "from aeion_core.search import Meaning; print(Meaning('/app/model')(['a']).shape)"], capture_output=True, text=True)
+        said = subprocess.run([sys.executable, "-c", "import sys; from aeion_core.search import Meaning; print(Meaning(sys.argv[1])(['a']).shape)", self.folder], capture_output=True, text=True)
         self.assertEqual((said.stdout, "telemetry" in said.stderr), ("(1, 384)\n", False), said.stderr)
 
 
